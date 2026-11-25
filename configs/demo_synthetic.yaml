@@ -1,0 +1,42 @@
+# Pipeline smoke test on the synthetic dataset from scripts/make_demo_dataset.py.
+# Numbers from this config mean nothing about real inspection performance --
+# they only prove that check -> eval -> report runs end to end.
+#
+#   python scripts/make_demo_dataset.py --out data/demo
+#   python -m fsad --config configs/demo_synthetic.yaml check
+#   python -m fsad --config configs/demo_synthetic.yaml eval
+
+data:
+  root: data/demo
+  categories: [demo_metal, demo_fabric]
+  image_size: 128
+
+model:
+  backbone: resnet18     # small + pretrained=false: no download, runs on CPU
+  layers: [layer2, layer3]
+  pretrained: false      # no download; the backbone is randomly initialised
+  init_seed: 0           # ...so the init RNG must be pinned, or two runs disagree
+  patch_size: 3
+  batch_size: 8
+
+eval:
+  methods: [patchcore, padim, meanfeat]
+  shots: [1, 4, all]
+  seeds: [0]
+  device: auto
+  pro: false
+  pixel_smooth_sigma: 2.0
+
+patchcore:
+  sampling_ratio: 0.25
+  coreset_ratio: 0.05
+
+padim:
+  embed_dim: 64
+  eps: 0.01
+
+bench:
+  device: auto
+  warmup: 3
+  iters: 10
+  batch_sizes: [1, 8]

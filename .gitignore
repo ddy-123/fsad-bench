@@ -1,0 +1,33 @@
+# --- datasets & weights are never committed -------------------------------
+# MVTec AD is CC BY-NC-SA: it must not be redistributed through this repo.
+data/
+datasets/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.tar.xz
+*.zip
+
+# --- environments ---------------------------------------------------------
+.venv/
+venv/
+env/
+*.egg-info/
+build/
+dist/
+
+# --- runtime artefacts ----------------------------------------------------
+runs/
+results/tmp/
+*.log
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# --- editors / OS ---------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,99 @@
+# Evaluation protocol
+
+The point of pinning this down in writing is that an anomaly-detection number is
+only meaningful together with the choices that produced it. Everything below is
+either enforced in code or recorded in `docs/results/config_used.yaml`.
+
+## 1. Data
+
+| Item | Decision | Where |
+|---|---|---|
+| Training data | normal images only, never defect images | `evaluate.run_sweep` |
+| Test data | all test images of the category (normal + defective) | `data.build_index` |
+| Resize | force `(S, S)` bilinear for images, NEAREST for masks | `utils.load_image`, `utils.load_mask` |
+| Normalisation | ImageNet mean/std | `utils.IMAGENET_MEAN`, `utils.IMAGENET_STD` |
+| Leak guard | a test image identical (md5) to a training image is an **error**, not a warning | `data.check_integrity` |
+| Missing mask | a defective test image without a ground-truth mask is an **error** (pixel metrics would be invalid) | `data.check_integrity` |
+| Duplicate normals | reported as a warning, because it silently reduces the effective shot count | `data.check_integrity` |
+
+## 2. The shot budget
+
+`k` is the number of **distinct normal images** available for fitting. The subset is
+
+```
+k_shot_indices(n, k, category, seed) = sorted(rng(sha256(f"{category}|{k}|{seed}")).choice(n, k))
+```
+
+- pure function of `(category, k, seed)` — no dependence on file order, mtimes or `PYTHONHASHSEED`
+- `k = "all"` means every normal training image
+- the same index set is used for every method, so method comparisons are paired
+
+Seeds: `{0, 1, 2}` by default. Reported values are mean ± std over seeds and categories.
+
+## 3. Descriptors
+
+| Item | Value |
+|---|---|
+| Backbone | `wide_resnet50_2`, ImageNet weights, frozen |
+| Layers | `layer2` (512) + `layer3` (1024), concatenated → 1536-d |
+| Local aggregation | 3×3 average pooling, `count_include_pad=False` |
+| Patch grid | 32 × 32 = 1024 patches at 256×256 input |
+| Dtype | `float16` for the feature cache, `float32` for scoring |
+| Backbone init | `model.init_seed` seeds the RNG **before** the backbone is built, so `pretrained: false` is reproducible too |
+
+Cross-method fairness: all three methods consume **the same cached patch tensor**, so a
+difference between methods cannot come from re-extracting features.
+
+## 4. Scoring
+
+- patch score = minimum **squared** L2 distance to the memory bank (PatchCore),
+  per-position Mahalanobis² (PaDiM), L2 to the global mean (meanfeat)
+- image score = `max` over patches, for all three methods
+- pixel map = patch grid → bilinear upsample to `(S, S)` → Gaussian with
+  `sigma = pixel_smooth_sigma` (default 4.0, matching the published PatchCore pixel
+  protocol; set `0` to see the blocky raw map)
+
+## 5. Metrics
+
+| Metric | Definition | Direction |
+|---|---|---|
+| `image_auroc` | rank-based ROC AUC over image scores, average ranks for ties | higher better |
+| `pixel_auroc` | same, pooling every pixel of the category | higher better |
+| `tpr_at_fpr5` | recall when the threshold is the 95th percentile of normal image scores (FPR = 5%) | higher better |
+| `pro` | per-region overlap ∫ vs FPR, normalised by `fpr_limit = 0.3`; averaged over defect-containing images | higher better |
+
+AUROC is computed with an explicit tie-aware rank implementation, not
+`sklearn.metrics.roc_auc_score`. Quantised anomaly maps produce large tied blocks, and a
+naive rank assignment biases the score.
+
+## 6. Cost metrics
+
+| Field | Meaning |
+|---|---|
+| `fit_ms` | time to build the memory bank / statistics |
+| `score_ms`, `ms_per_image` | scoring the whole category, and per image |
+| `m_n_bank` | coreset size actually used |
+| `m_bank_mb` | memory-bank memory |
+| `peak_gpu_mb` | peak CUDA allocation during fit+score |
+
+## 7. Deployment profiling
+
+Two stages are timed **separately**, because PatchCore is not end-to-end
+ONNX-exportable:
+
+| Stage | Backends measured |
+|---|---|
+| feature extraction | torch CPU fp32, torch CUDA fp32, torch CUDA fp16, ONNX Runtime CPU, ONNX Runtime CUDA |
+| memory-bank search | torch `cdist` for bank sizes 256 / 1024 / 4096 / 16384 patches |
+
+ONNX parity is measured **torch-CPU against ONNX-CPU**. Comparing a CUDA tensor against
+an ONNX CPU tensor measures cuDNN's default TF32 convolutions (~5e-3 activation delta),
+not the export; the export itself agrees to `< 1e-5`. The assertion threshold is
+`1e-4`, and a run above it is reported as a failure rather than silently averaged in.
+
+## 8. What is *not* claimed
+
+- No paper number from PatchCore/PaDiM is reproduced here and none is quoted as a result.
+- The synthetic demo dataset (`configs/demo_synthetic.yaml`) exercises the pipeline only.
+- Results on a laptop RTX 5060 are not a claim about production throughput; they are a
+  relative comparison of stages on one machine.

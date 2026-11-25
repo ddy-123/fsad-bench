@@ -1,0 +1,38 @@
+# fsad-bench reference config: 5 MVTec AD categories (3 object + 2 texture).
+# Every knob that changes a number is pinned here so a run is reproducible
+# from the config file alone.
+
+data:
+  root: data/mvtec
+  categories: [bottle, metal_nut, screw, transistor, grid]
+  image_size: 256        # every image is resized to (S, S); MVTec is near-square
+
+model:
+  backbone: wide_resnet50_2
+  layers: [layer2, layer3]   # 512 + 1024 ch -> 1536-d patch descriptor
+  pretrained: true
+  patch_size: 3              # 3x3 local neighbourhood averaging (must be odd)
+  max_train_patches: 500000  # RAM guard before coreset subsampling
+  batch_size: 8
+
+eval:
+  methods: [patchcore, padim, meanfeat]
+  shots: [1, 2, 4, 8, 16, all]
+  seeds: [0, 1, 2]
+  device: auto
+  pro: false              # per-region-overlap is ~5x slower; opt in when needed
+  pixel_smooth_sigma: 4.0 # Gaussian on the upsampled map before pixel metrics
+
+patchcore:
+  sampling_ratio: 0.1     # random patch subsample before greedy coreset
+  coreset_ratio: 0.01     # greedy k-center budget, relative to sampled set
+
+padim:
+  embed_dim: 100          # random channel reduction before per-position Gaussian
+  eps: 0.01               # covariance shrinkage
+
+bench:
+  device: auto
+  warmup: 5
+  iters: 20
+  batch_sizes: [1, 8, 32]

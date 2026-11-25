@@ -1,0 +1,8 @@
+# Keep line endings LF everywhere so the repo is identical on Windows, Linux and
+# inside the CPU cluster that runs the large sweeps.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.onnx binary
+*.pt binary
