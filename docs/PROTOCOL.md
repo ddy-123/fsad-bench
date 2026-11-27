@@ -104,9 +104,20 @@ Two *different* thresholds are used, deliberately:
 | `false_area` | fraction of non-defect pixels above `pixel_threshold` |
 
 Comparing a pixel map against an image-level threshold would be a category error, hence
-the split. `mask_hit_rate` is the interesting column: a missed defect whose mask is
-mostly hot is a **scoring/aggregation** failure, not a feature failure — the memory bank
-saw it, the `max` over patches lost it. That distinction is the reason the file exists.
+the split. The two thresholds also live on different scales — the image threshold is the
+95th percentile of normal *image scores*, while the pixel threshold is the 95th
+percentile of normal *pixels*, and the former is 1.4–2.9× larger — so a defect can leave
+most of its mask "hot" and still sit under the image threshold with no aggregation
+defect involved.
+
+`mask_hit_rate` therefore describes a single miss; it does not index where the headroom
+is. Evidence: the share of full-shot misses with `mask_hit_rate >= 0.8` was 75.7 % under
+the `max` read-out and 73.2 % after switching to the top-1 % read-out — a change that
+lifted patchcore image AUROC by 5.3 points (15.0 on `grid`). Worse, the two groups are
+not separable by how close they came: misses with `mask_hit_rate >= 0.8` sit at a median
+`score / image_threshold` of 0.830 (IQR 0.782–0.923), misses below it at 0.816 (IQR
+0.761–0.867). Whether a miss is a feature failure or a read-out failure has to be settled
+by intervention — swap the read-out, re-score the same features — not by this field.
 
 Paths in the file are relative to `data.root`, so the CSV can be shared without leaking
 an absolute path.

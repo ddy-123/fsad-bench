@@ -85,19 +85,35 @@ under `max`, so a few unusual **normal** images lift the threshold; averaging th
 top 11 patches makes the normal tail shorter. padim barely moves because its score
 map is already smooth — which is the expected signature if this explanation is right.
 
-**A diagnostic that had to be demoted.** `badcases.csv` records `mask_hit_rate`: the
-share of the ground-truth mask above the pixel threshold. Misses with a high hit rate
-were read as "aggregation failures — the bank saw it, the score lost it". That
-reading was the motivation for the read-out experiment, but it does not survive
-being used as a *progress metric*: the share of misses with `mask_hit_rate ≥ 0.8` at
-`k = all` was 75.7 % under `max` and is **73.2 % under the shipped read-out**, even
-though AUROC rose 5.3 points and grid rose 15. The reason is arithmetic: the image
-threshold is the 95th percentile of normal *maxima*, while the pixel threshold is
-the 95th percentile of normal *pixels*, and the first is 1.4–2.9× higher than the
-second (measured per category/method). A patch can therefore be "hot" against the
-pixel threshold and still sit under the image threshold with no aggregation bug at
-all. `mask_hit_rate` is a usable *description* of a single miss and a useless
-*index* of where headroom lives.
+**A diagnostic that had to be demoted — twice.** `badcases.csv` records `mask_hit_rate`:
+the share of the ground-truth mask above the pixel threshold. Misses with a high hit rate
+were read as "aggregation failures — the bank saw it, the score lost it". That reading
+motivated the read-out experiment above, but it does not survive being used as a
+*progress metric*: the share of misses with `mask_hit_rate ≥ 0.8` at `k = all` was 75.7 %
+under `max` and is **73.2 % under the shipped read-out**, even though AUROC rose 5.3
+points and grid rose 15.
+
+Nor do the two groups differ in how close they came:
+
+| misses at `k = all`, patchcore | n | median score / image threshold | IQR |
+|---|---:|---:|---|
+| `mask_hit_rate ≥ 0.8` ("aggregation failure") | 131 | 0.830 | 0.782–0.923 |
+| `mask_hit_rate < 0.8` ("feature failure") | 48 | 0.816 | 0.761–0.867 |
+
+If the column separated the two failure modes, the high-hit group would sit visibly
+closer to the threshold — the information would be in the map and only lost on the way
+out. It does not sit closer. The reason is arithmetic: the image threshold is the 95th
+percentile of normal *maxima*, the pixel threshold the 95th percentile of normal
+*pixels*, and the former is 1.4–2.9× higher (measured per category/method), so any real
+defect lights up most of its mask without being anomaly-level unusual.
+
+**Where the remaining headroom actually is: the descriptor.** An earlier version of this
+section said it was "aggregation and threshold calibration". The aggregation half was
+right and has been taken (+5.3 points). The calibration half was wrong: relaxing the
+threshold by 5 % (≈ FPR 10 %) recovers only 15.3 % of the high-hit misses and 8.3 % of
+the rest — the residual misses sit a median 17 % below the line, not marginally under it.
+So the misses are not marginal, and the two cheap feature-side levers — more bank, higher
+resolution — are both rejected in the table below.
 
 **Explanations tested and rejected** — kept because a rejected hypothesis is a
 result:
