@@ -25,7 +25,10 @@ eval:
 
 patchcore:
   sampling_ratio: 0.1     # random patch subsample before greedy coreset
-  coreset_ratio: 0.01     # greedy k-center budget, relative to sampled set
+  coreset_ratio: 0.1      # greedy k-center budget, relative to the sampled set;
+                          # 0.1 x 0.1 = 1% of all patches = the published
+                          # PatchCore bank budget. Smaller budgets (0.01, 0.001)
+                          # are reported as an ablation in docs/RESULTS.md §3.
 
 padim:
   embed_dim: 100          # random channel reduction before per-position Gaussian
