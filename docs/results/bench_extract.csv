@@ -1,0 +1,16 @@
+stage,backend,dtype,device,batch_size,image_size,ms_per_batch,ms_per_image,images_per_sec,params_m,timed_images,peak_gpu_mb
+feature_extract,torch,fp32,cpu,1,256,74.36,74.36,13.4,66.8,20,
+feature_extract,torch,fp32,cpu,8,256,650.9,81.36,12.3,66.8,64,
+feature_extract,torch,fp32,cpu,32,256,2625.42,82.04,12.2,66.8,64,
+feature_extract,torch,fp32,cuda,1,256,5.34,5.34,187.4,66.8,20,795.5
+feature_extract,torch,fp32,cuda,8,256,23.01,2.88,347.7,66.8,64,946.2
+feature_extract,torch,fp32,cuda,32,256,98.34,3.07,325.4,66.8,64,1468.2
+feature_extract,torch,fp16,cuda,1,256,5.1,5.1,196.0,66.8,20,656.6
+feature_extract,torch,fp16,cuda,8,256,12.15,1.52,658.2,66.8,64,734.7
+feature_extract,torch,fp16,cuda,32,256,62.84,1.96,509.3,66.8,64,993.7
+feature_extract,onnxruntime,fp32,cpu,1,256,32.29,32.29,31.0,66.8,20,
+feature_extract,onnxruntime,fp32,cpu,8,256,278.45,34.81,28.7,66.8,64,
+feature_extract,onnxruntime,fp32,cpu,32,256,1170.33,36.57,27.3,66.8,64,
+feature_extract,onnxruntime,fp32,cuda,1,256,10.83,10.83,92.4,66.8,20,
+feature_extract,onnxruntime,fp32,cuda,8,256,31.52,3.94,253.8,66.8,64,
+feature_extract,onnxruntime,fp32,cuda,32,256,131.2,4.1,243.9,66.8,64,
