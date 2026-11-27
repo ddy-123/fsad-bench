@@ -20,6 +20,34 @@ def _parse_shots(values) -> list | None:
     return out
 
 
+def _coerce(text: str):
+    """Turn a CLI string into the closest Python type (used by --set)."""
+    low = text.strip().lower()
+    if low in ("true", "false"):
+        return low == "true"
+    if low in ("none", "null"):
+        return None
+    if "," in text:
+        return [_coerce(part) for part in text.split(",")]
+    for cast in (int, float):
+        try:
+            return cast(text)
+        except ValueError:
+            pass
+    return text
+
+
+def _parse_sets(items) -> dict:
+    """``--set patchcore.coreset_ratio=0.001`` -> ``{"patchcore.coreset_ratio": 0.001}``."""
+    overrides: dict = {}
+    for item in items or []:
+        if "=" not in item:
+            raise SystemExit(f"--set expects key=value, got {item!r}")
+        key, value = item.split("=", 1)
+        overrides[key.strip()] = _coerce(value)
+    return overrides
+
+
 def _apply_common(cfg, args) -> None:
     if getattr(args, "categories", None):
         cfg.set("data.categories", list(args.categories))
@@ -91,7 +119,7 @@ def cmd_download(args) -> int:
 def cmd_eval(args) -> int:
     from fsad.evaluate import run_sweep, summarise
 
-    cfg = load(args.config)
+    cfg = load(args.config, overrides=_parse_sets(args.sets))
     _apply_common(cfg, args)
     if args.smoke:
         args.limit = args.limit or 8
@@ -112,6 +140,8 @@ def cmd_eval(args) -> int:
     out_csv = Path(args.out)
     cfg_out = out_csv.parent / "config_used.yaml"
     cfg.save(cfg_out)
+    defect_csv = None if args.no_defect else out_csv.parent / "by_defect.csv"
+    badcase_csv = None if args.no_badcase else out_csv.parent / "badcases.csv"
 
     rows = run_sweep(
         cfg,
@@ -121,6 +151,9 @@ def cmd_eval(args) -> int:
         shots=list(cfg.get("eval.shots")),
         seeds=list(cfg.get("eval.seeds")),
         limit_test=args.limit,
+        defect_csv=defect_csv,
+        badcase_csv=badcase_csv,
+        badcase_cap=args.badcase_cap,
     )
     print()
     print(summarise(rows))
@@ -148,6 +181,7 @@ def cmd_report(args) -> int:
         bench_dir=args.bench_dir,
         out_md=args.out,
         fig_dir=args.fig_dir,
+        defect_csv=args.defect_runs,
     )
     print(f"wrote {out}")
     return 0
@@ -194,6 +228,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--limit", type=int, default=0, help="cap test images per category")
     p_eval.add_argument("--pro", action="store_true", help="also compute per-region overlap (slow)")
     p_eval.add_argument("--smoke", action="store_true", help="tiny run to verify the pipeline")
+    p_eval.add_argument(
+        "--set",
+        dest="sets",
+        nargs="+",
+        default=None,
+        metavar="KEY=VALUE",
+        help="override any config key, e.g. --set patchcore.coreset_ratio=0.001",
+    )
+    p_eval.add_argument(
+        "--no-defect",
+        action="store_true",
+        help="skip the per-defect-type AUROC CSV",
+    )
+    p_eval.add_argument(
+        "--no-badcase",
+        action="store_true",
+        help="skip the false-positive/false-negative CSV",
+    )
+    p_eval.add_argument(
+        "--badcase-cap",
+        type=int,
+        default=10,
+        help="max FP and max FN exported per configuration",
+    )
     p_eval.add_argument("--out", default="docs/results/runs.csv")
     add_common(p_eval)
     p_eval.set_defaults(func=cmd_eval)
@@ -207,6 +265,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_report = sub.add_parser("report", help="CSV -> markdown tables and figures")
     p_report.add_argument("--runs", default="docs/results/runs.csv")
+    p_report.add_argument("--defect-runs", default="docs/results/by_defect.csv")
     p_report.add_argument("--bench-dir", default="docs/results")
     p_report.add_argument("--out", default="docs/RESULTS.md")
     p_report.add_argument("--fig-dir", default="docs/figures")

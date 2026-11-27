@@ -26,6 +26,11 @@ eval:
   device: auto
   pro: false
   pixel_smooth_sigma: 2.0
+  # synthetic categories are not in MVTec's texture/object split, so tag them
+  # explicitly -- otherwise the attribution table would read "unmapped"
+  groups:
+    demo_metal: object
+    demo_fabric: texture
 
 patchcore:
   sampling_ratio: 0.25

@@ -82,20 +82,37 @@ Any dataset with the same layout works unchanged — VisA, MPDD, BTAD, or your o
 | `fsad bench` | latency / throughput / peak memory / ONNX parity → `docs/results/bench_*.csv` |
 | `fsad report` | CSVs → markdown tables + figures in `docs/RESULTS.md` |
 
-Useful flags: `--smoke` (8 test images, `k ∈ {1, all}`), `--limit N`, `--shots 1 2 4 all`, `--categories bottle grid`, `--pro` (adds per-region overlap).
+`eval` writes three files, all traceable to `config_used.yaml` in the same folder:
+
+| File | Contents |
+|---|---|
+| `runs.csv` | one row per (category, method, shots, seed) |
+| `by_defect.csv` | **one-vs-normal AUROC per defect type** — the attribution table |
+| `badcases.csv` | false positives / false negatives at a fixed-FPR point, with pixel diagnostics |
+
+Useful flags: `--smoke` (8 test images, `k ∈ {1, all}`), `--limit N`, `--shots 1 2 4 all`, `--categories bottle grid`, `--pro` (adds per-region overlap), `--set key=value` (override any config key, e.g. `--set patchcore.coreset_ratio=0.001`), `--no-defect` / `--no-badcase` to skip the attribution files.
 
 `eval` writes `config_used.yaml` next to its CSV, so any row in the results can be traced back to the exact configuration that produced it.
+
+A coreset-size ablation is three runs and a shared report, not a new subcommand:
+
+```bash
+for r in 0.001 0.01 0.1; do
+  python -m fsad --config configs/mvtec_5cls.yaml eval \
+    --set patchcore.coreset_ratio=$r --out docs/results/coreset_$r.csv
+done
+```
 
 ## Repository layout
 
 ```
 src/fsad/
   config.py     YAML + dotted overrides, deep-merged over defaults
-  data.py       MVTec index, deterministic k-shot sampling, integrity checks
+  data.py       MVTec index, deterministic k-shot sampling, integrity checks, group tags
   features.py   frozen backbone -> patch descriptors (the only torchvision import)
   methods.py    PatchCore, PaDiM, mean-feature floor, from scratch
   metrics.py    tie-aware AUROC, TPR@FPR, per-region overlap
-  evaluate.py   the sweep driver
+  evaluate.py   the sweep driver, defect-type attribution, bad-case export
   bench.py      latency / memory / ONNX export and parity
   report.py     aggregation into tables and figures
 ```

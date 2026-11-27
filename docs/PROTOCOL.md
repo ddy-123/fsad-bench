@@ -66,6 +66,41 @@ AUROC is computed with an explicit tie-aware rank implementation, not
 `sklearn.metrics.roc_auc_score`. Quantised anomaly maps produce large tied blocks, and a
 naive rank assignment biases the score.
 
+### 5b. Attribution metrics (`by_defect.csv`)
+
+A category-level AUROC averages "misses scratches" and "misses stains" into one number.
+The attribution file separates them:
+
+| Field | Definition |
+|---|---|
+| `defect` | defect type folder name from `test/<defect_type>/` |
+| `group` | `texture` / `object` / `unmapped`, from `data.category_group` (MVTec's 5/10 split, overridable via `eval.groups`) |
+| `image_auroc` | **one-vs-normal** AUROC: positives are the images of this defect type only, negatives are all normal test images of the category |
+
+`n_defect` / `n_normal` are recorded because a one-vs-normal AUROC on four defect images
+is noisy, and the reader deserves to see that.
+
+### 5c. Bad cases (`badcases.csv`)
+
+Every configuration exports its most confident mistakes at the FPR = 5% operating point.
+Two *different* thresholds are used, deliberately:
+
+| Field | Definition |
+|---|---|
+| `image_threshold` | 95th percentile of **normal image scores** — decides FP vs FN |
+| `pixel_threshold` | 95th percentile of **normal image pixels** — the pixel-level analogue |
+| `mask_hit_rate` | fraction of ground-truth mask pixels above `pixel_threshold` (FN only) |
+| `false_area` | fraction of non-defect pixels above `pixel_threshold` |
+
+Comparing a pixel map against an image-level threshold would be a category error, hence
+the split. `mask_hit_rate` is the interesting column: a missed defect whose mask is
+mostly hot is a **scoring/aggregation** failure, not a feature failure — the memory bank
+saw it, the `max` over patches lost it. That distinction is the reason the file exists.
+
+Paths in the file are relative to `data.root`, so the CSV can be shared without leaking
+an absolute path.
+
+
 ## 6. Cost metrics
 
 | Field | Meaning |

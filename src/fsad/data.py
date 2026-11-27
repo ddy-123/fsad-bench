@@ -30,6 +30,39 @@ import numpy as np
 IMG_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
 SPLITS = ("train", "test", "ground_truth")
 
+# MVTec AD splits its 15 categories into 5 texture and 10 object-part classes.
+# The distinction matters for attribution: texture categories tend to collapse
+# first under a small shot budget, because their "normal" variation is itself
+# high-frequency. Keeping the map here (rather than in the report) means every
+# swept row can be tagged with its group.
+MVTEC_TEXTURE_CATEGORIES = frozenset({"carpet", "grid", "leather", "tile", "wood"})
+MVTEC_OBJECT_CATEGORIES = frozenset(
+    {
+        "bottle",
+        "cable",
+        "capsule",
+        "hazelnut",
+        "metal_nut",
+        "pill",
+        "screw",
+        "toothbrush",
+        "transistor",
+        "zipper",
+    }
+)
+
+
+def category_group(category: str, overrides: dict | None = None) -> str:
+    """``texture`` / ``object`` / ``unmapped``, with config overrides for custom sets."""
+    if overrides and category in overrides:
+        return str(overrides[category])
+    if category in MVTEC_TEXTURE_CATEGORIES:
+        return "texture"
+    if category in MVTEC_OBJECT_CATEGORIES:
+        return "object"
+    return "unmapped"
+
+
 
 @dataclass(frozen=True)
 class Sample:

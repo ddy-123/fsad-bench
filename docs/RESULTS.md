@@ -8,7 +8,7 @@ here and what each number has to be paired with.
 
 ```bash
 python -m fsad --config configs/mvtec_5cls.yaml check    # integrity gate, must exit 0
-python -m fsad --config configs/mvtec_5cls.yaml eval     # -> docs/results/runs.csv
+python -m fsad --config configs/mvtec_5cls.yaml eval     # -> runs.csv + by_defect.csv + badcases.csv
 python -m fsad --config configs/mvtec_5cls.yaml bench    # -> docs/results/bench_*.csv
 python -m fsad report                                    # -> this file + docs/figures/
 ```
@@ -19,9 +19,11 @@ python -m fsad report                                    # -> this file + docs/f
    `k = 1, 2, 4, 8, 16, all`, mean ± std over 3 seeds × 5 categories.
    The finding to state is the *slope*: how many AUROC points are lost between
    `k = 16` and `k = 1`, and which method loses them slowest.
-2. **Failure attribution** — per-category table split into texture (grid, carpet-like)
-   and object-part (bottle, metal_nut, screw, transistor) categories, to test whether
-   texture categories collapse first under a low shot budget.
+2. **Failure attribution** — two tables, both generated from `by_defect.csv`:
+   the texture-vs-object split (do texture classes collapse first under a low shot
+   budget?) and a per-defect-type table (which specific defect is being missed?).
+   `badcases.csv` is where the *why* comes from: a missed defect with a high
+   `mask_hit_rate` is an aggregation failure, not a feature failure.
 3. **Cost of the coreset** — bank size and memory versus AUROC, at
    `coreset_ratio ∈ {0.001, 0.01, 0.1}`. The trade-off is the deliverable, not a
    single point.

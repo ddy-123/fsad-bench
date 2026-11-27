@@ -39,6 +39,67 @@ def _fmt(mean: float, std: float, digits: int = 4) -> str:
     return f"{mean:.{digits}f} ± {std:.{digits}f}"
 
 
+def load_defects(path: str | Path | None) -> pd.DataFrame | None:
+    """Load the per-defect-type CSV, or None when the sweep did not produce one."""
+    if path is None:
+        return None
+    path = Path(path)
+    if not path.is_file():
+        return None
+    df = pd.read_csv(path)
+    if df.empty:
+        return None
+    df["shots"] = df["shots"].astype(str)
+    return df
+
+
+def table_by_group(defects: pd.DataFrame | None) -> str:
+    """group x method x shots -- the texture/object cold-start split."""
+    if defects is None:
+        return "_no `by_defect.csv`: run `python -m fsad eval` without `--no-defect`_"
+    shots = _order_shots(defects["shots"])
+    methods = _order_methods(defects["method"])
+    groups = list(dict.fromkeys(defects["group"]))
+    lines = [
+        "| group | method | " + " | ".join(shots) + " |",
+        "|---|---|" + "---:|" * len(shots),
+    ]
+    for group in groups:
+        for method in methods:
+            cells = []
+            for shot in shots:
+                cell = defects[
+                    (defects["group"] == group) & (defects["method"] == method) & (defects["shots"] == shot)
+                ]["image_auroc"]
+                cells.append("-" if cell.empty else f"{cell.mean():.3f}")
+            lines.append(f"| {group} | {method} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def table_by_defect(defects: pd.DataFrame | None, shots: str = "all") -> str:
+    """category x defect type, one column per method, at the full shot count."""
+    if defects is None:
+        return "_no `by_defect.csv`: run `python -m fsad eval` without `--no-defect`_"
+    sub = defects[defects["shots"] == shots]
+    if sub.empty:
+        sub = defects[defects["shots"] == _order_shots(defects["shots"])[-1]]
+    methods = _order_methods(sub["method"])
+    pairs = list(dict.fromkeys(zip(sub["category"], sub["defect"])))
+    lines = [
+        "| category | defect | n | " + " | ".join(methods) + " |",
+        "|---|---|---:|" + "---:|" * len(methods),
+    ]
+    for category, defect in pairs:
+        cell_df = sub[(sub["category"] == category) & (sub["defect"] == defect)]
+        n = int(cell_df["n_defect"].max()) if "n_defect" in cell_df else 0
+        cells = []
+        for method in methods:
+            cell = cell_df[cell_df["method"] == method]["image_auroc"]
+            cells.append("-" if cell.empty else f"{cell.mean():.3f}")
+        lines.append(f"| {category} | {defect} | {n} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
 def table_main(df: pd.DataFrame) -> str:
     """Method x shots, averaged over categories and seeds."""
     shots = _order_shots(df["shots"])
@@ -197,6 +258,7 @@ def build_report(
     bench_dir: str | Path = "docs/results",
     out_md: str | Path = "docs/RESULTS.md",
     fig_dir: str | Path = "docs/figures",
+    defect_csv: str | Path | None = "docs/results/by_defect.csv",
 ) -> Path:
     runs_csv = Path(runs_csv)
     if not runs_csv.is_file():
@@ -204,6 +266,7 @@ def build_report(
     df = load_runs(runs_csv)
     bench_dir = Path(bench_dir)
     fig_dir = Path(fig_dir)
+    defects = load_defects(defect_csv) if defect_csv else None
 
     fig_curve = fig_fewshot(df, fig_dir / "fig_fewshot_curve.png")
     fig_cat = fig_per_category(df, fig_dir / "fig_per_category.png")
@@ -234,6 +297,22 @@ def build_report(
         "## Per category",
         "",
         table_by_category(df),
+        "",
+        "## Attribution: texture vs. object parts",
+        "",
+        "One-vs-normal AUROC averaged over the defect types inside each group. "
+        "Each cell is a mean over seeds and defect types, so it answers ",
+        "_does the cold-start collapse hit texture classes harder?_",
+        "",
+        table_by_group(defects),
+        "",
+        "## Attribution: per defect type",
+        "",
+        "Each defect type scored against all normal test images of its category, "
+        "at the full shot count. This is the table that says *what* is being missed, "
+        "which a category-level AUROC cannot.",
+        "",
+        table_by_defect(defects),
         "",
         "## Cost",
         "",

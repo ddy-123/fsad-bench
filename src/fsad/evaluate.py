@@ -15,7 +15,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from fsad.data import Sample, build_index, k_shot_indices
+from fsad.data import Sample, build_index, category_group, k_shot_indices
 from fsad.features import FeatureExtractor
 from fsad.methods import build_method
 from fsad.metrics import auroc, pixel_auroc, pro_score, tpr_at_fpr
@@ -118,6 +118,126 @@ def _fmt_k(k) -> str:
     return "all" if k is None or (isinstance(k, str) and str(k).lower() == "all") else str(k)
 
 
+def _relative(path: Path, root: Path | None) -> str:
+    if root is None:
+        return str(path)
+    try:
+        return str(Path(path).relative_to(root))
+    except ValueError:
+        return str(path)
+
+
+def defect_type_rows(
+    category: str,
+    group: str,
+    method_name: str,
+    shots: str,
+    seed: int,
+    samples: list[Sample],
+    scores: np.ndarray,
+    labels: np.ndarray,
+) -> list[dict]:
+    """One-vs-normal AUROC for every defect type of a category.
+
+    A category-level AUROC cannot tell "the model misses scratches" from "the
+    model misses stains": the two are averaged together. Splitting by defect type
+    is what turns a score into an attribution.
+    """
+    rows: list[dict] = []
+    normal = labels == 0
+    if not normal.any():
+        return rows
+    defect_names = sorted({s.defect for s in samples if s.label == 1})
+    for defect in defect_names:
+        is_defect = np.array([s.label == 1 and s.defect == defect for s in samples], dtype=bool)
+        if not is_defect.any():
+            continue
+        selected = is_defect | normal
+        rows.append(
+            {
+                "category": category,
+                "group": group,
+                "method": method_name,
+                "shots": shots,
+                "seed": seed,
+                "defect": defect,
+                "n_defect": int(is_defect.sum()),
+                "n_normal": int(normal.sum()),
+                "image_auroc": auroc(scores[selected], is_defect[selected]),
+            }
+        )
+    return rows
+
+
+def badcase_rows(
+    category: str,
+    group: str,
+    method_name: str,
+    shots: str,
+    seed: int,
+    samples: list[Sample],
+    scores: np.ndarray,
+    labels: np.ndarray,
+    maps: np.ndarray,
+    masks: np.ndarray,
+    root: Path | None = None,
+    fpr: float = 0.05,
+    cap: int = 10,
+) -> list[dict]:
+    """The images that fail at a fixed-FPR operating point, with pixel diagnostics.
+
+    Two thresholds are used on purpose and they are not the same thing:
+
+    * ``image_threshold`` is the 95th percentile of **normal image scores** -- it
+      decides which images are called defects, and therefore which cases are FP/FN.
+    * ``pixel_threshold`` is the 95th percentile of **normal image pixels** -- it
+      is the only dimensionally consistent way to ask "was the defect region
+      actually hot, or did the image score just get diluted by the background".
+      Comparing a pixel map against an image-level threshold would be a category error.
+
+    Hence ``mask_hit_rate``: a missed defect whose mask is mostly above the pixel
+    threshold is a *scoring/aggregation* failure, not a *feature* failure. That
+    distinction is the whole point of exporting the file.
+    """
+    normal = labels == 0
+    if not normal.any() or not (labels == 1).any():
+        return []
+    image_thr = float(np.quantile(scores[normal], 1.0 - fpr))
+    pixel_thr = float(np.quantile(maps[normal], 1.0 - fpr))
+
+    fps = np.where(normal & (scores >= image_thr))[0]
+    fns = np.where(~normal & (scores < image_thr))[0]
+    # most confident mistakes first -- they are the ones worth looking at
+    fps = fps[np.argsort(-scores[fps])][:cap]
+    fns = fns[np.argsort(scores[fns])][:cap]
+
+    rows: list[dict] = []
+    for idx, kind in [(int(i), "FP") for i in fps] + [(int(i), "FN") for i in fns]:
+        mask = masks[idx]
+        row = {
+            "category": category,
+            "group": group,
+            "method": method_name,
+            "shots": shots,
+            "seed": seed,
+            "error": kind,
+            "image": _relative(samples[idx].path, root),
+            "defect": samples[idx].defect,
+            "score": round(float(scores[idx]), 6),
+            "image_threshold": round(image_thr, 6),
+            "pixel_threshold": round(pixel_thr, 6),
+            "false_area": round(float((maps[idx][~mask] >= pixel_thr).mean()), 4)
+            if (~mask).any()
+            else float("nan"),
+            "mask_hit_rate": round(float((maps[idx][mask] >= pixel_thr).mean()), 4)
+            if mask.any()
+            else float("nan"),
+        }
+        rows.append(row)
+    return rows
+
+
+
 def run_sweep(
     cfg,
     out_csv: str | Path,
@@ -127,14 +247,23 @@ def run_sweep(
     seeds: list[int] | None = None,
     limit_test: int = 0,
     verbose: bool = True,
+    defect_csv: str | Path | None = None,
+    badcase_csv: str | Path | None = None,
+    badcase_cap: int = 10,
 ) -> list[dict]:
-    """Execute the full grid and write one CSV row per (category, method, shots, seed)."""
+    """Execute the full grid and write one CSV row per (category, method, shots, seed).
+
+    Optionally also writes the two attribution artefacts:
+    ``defect_csv``  -- one-vs-normal AUROC per defect type;
+    ``badcase_csv`` -- false positives / false negatives at a fixed-FPR point.
+    """
     device = resolve_device(cfg.get("eval.device", "auto"))
     root = Path(cfg.get("data.root"))
     image_size = int(cfg.get("data.image_size", 256))
     batch_size = int(cfg.get("model.batch_size", 8))
     smooth_sigma = float(cfg.get("eval.pixel_smooth_sigma", 4.0))
     want_pro = bool(cfg.get("eval.pro", False))
+    group_overrides = cfg.get("eval.groups") or {}
 
     categories = categories or list(cfg.get("data.categories"))
     methods = methods or list(cfg.get("eval.methods"))
@@ -153,6 +282,8 @@ def run_sweep(
         print(f"[fsad] extractor: {extractor.describe()}", flush=True)
 
     rows: list[dict] = []
+    defect_all: list[dict] = []
+    badcase_all: list[dict] = []
     for category in categories:
         try:
             index = build_index(root, category)
@@ -160,6 +291,7 @@ def run_sweep(
             print(f"[fsad] skip {category}: {exc}", flush=True)
             continue
 
+        group = category_group(category, group_overrides)
         test_samples = subsample_balanced(index.test, limit_test)
         if not index.train_good or not test_samples:
             print(f"[fsad] skip {category}: empty train or test split", flush=True)
@@ -221,6 +353,39 @@ def run_sweep(
                         **{f"m_{key}": value for key, value in method.describe().items() if key != "method"},
                     }
                     rows.append(row)
+
+                    shots_label = row["shots"]
+                    if defect_csv is not None:
+                        defect_all.extend(
+                            defect_type_rows(
+                                category,
+                                group,
+                                method_name,
+                                shots_label,
+                                seed,
+                                test_samples,
+                                scores_np,
+                                labels,
+                            )
+                        )
+                    if badcase_csv is not None:
+                        badcase_all.extend(
+                            badcase_rows(
+                                category,
+                                group,
+                                method_name,
+                                shots_label,
+                                seed,
+                                test_samples,
+                                scores_np,
+                                labels,
+                                maps,
+                                masks,
+                                root=root,
+                                cap=badcase_cap,
+                            )
+                        )
+
                     if verbose:
                         print(
                             f"  {category:>12} {method_name:>9} k={row['shots']:>3} seed={seed} "
@@ -235,8 +400,16 @@ def run_sweep(
             torch.cuda.empty_cache()
 
     _write_csv(rows, out_csv)
+    if defect_csv is not None:
+        _write_csv(defect_all, defect_csv)
+    if badcase_csv is not None:
+        _write_csv(badcase_all, badcase_csv)
     if verbose:
         print(f"[fsad] wrote {len(rows)} rows -> {out_csv}", flush=True)
+        if defect_csv is not None:
+            print(f"[fsad] wrote {len(defect_all)} defect-type rows -> {defect_csv}", flush=True)
+        if badcase_csv is not None:
+            print(f"[fsad] wrote {len(badcase_all)} bad cases -> {badcase_csv}", flush=True)
     return rows
 
 

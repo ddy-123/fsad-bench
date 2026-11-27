@@ -39,6 +39,10 @@ DEFAULTS: dict[str, Any] = {
         # PatchCore's published pixel metrics Gaussian-filter the upsampled map;
         # sigma=0 keeps the raw blocky map (use it to see the difference).
         "pixel_smooth_sigma": 4.0,
+        # category -> texture/object. MVTec's split is built into data.py;
+        # override here for a custom dataset so the group table is not all
+        # "unmapped".
+        "groups": {},
     },
     "patchcore": {"sampling_ratio": 0.1, "coreset_ratio": 0.01},
     "padim": {"embed_dim": 100, "eps": 0.01},
