@@ -39,7 +39,7 @@ eval:
   groups: {}
 patchcore:
   sampling_ratio: 0.1
-  coreset_ratio: 0.01
+  coreset_ratio: 0.1
 padim:
   embed_dim: 100
   eps: 0.01

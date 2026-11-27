@@ -25,10 +25,16 @@ The pipeline is complete and tested (60 tests, CPU-only, no dataset required).
 6 shot budgets × 3 seeds (270 runs), a coreset ablation at three bank budgets, and a
 deployment profile with both halves timed on CPU and GPU.
 
-The headline is not flattering, and it is reported as measured rather than tuned
-away: at the shipped memory-bank budget, PatchCore's few-shot curve collapses onto
-the mean-feature floor (0.5216 vs 0.5214 at `k = 1`), and PaDiM leads at every shot
-count. The coreset ablation shows why, and what it costs to fix.
+The headline is not flattering, and it is reported as measured. PaDiM leads at
+every shot count, but the *slopes* are identical — `k = all` → `k = 1` costs 31.4
+AUROC points for PatchCore and 31.7 for PaDiM — so the difference is level, not
+degradation rate. At full shots PatchCore beats PaDiM on bottle and metal_nut,
+ties on transistor and screw, and loses 23.8 points on grid; the category average
+hides a method that is excellent on four classes and unusable on the fifth. At
+`k = 1` both are close to useless at a 5 % false-alarm budget (TPR@FPR5 0.22 and
+0.18). The ablation in §3 prices the memory bank, and §2 shows that at full shots
+three quarters of the remaining misses are aggregation failures, not feature
+failures.
 
 Three methods are implemented from scratch, deliberately without importing `anomalib`:
 
@@ -141,7 +147,7 @@ Stated explicitly, because these are exactly the questions a reviewer should ask
 - **PaDiM**: random selection of 100 channels from the concatenated descriptor, per-position covariance with `eps` shrinkage, Gaussian-smoothed Mahalanobis map. At `k = 1` the covariance degenerates to `eps · I` and the score becomes a scaled L2 distance — that is a finding to report, not a bug to hide.
 - **Inputs** are force-resized to `256 × 256`, which distorts the aspect ratio of non-square categories (e.g. `transistor`). Masks are resized with NEAREST, the anomaly map with bilinear + Gaussian (`pixel_smooth_sigma`).
 - **PRO** is averaged over defect-containing images only; normal images contribute to the false-positive axis but not to the overlap.
-- **PatchCore's memory bank is smaller than the published one.** The coreset is drawn from a 10 % random subsample of patches, so `coreset_ratio: 0.01` leaves ≈250 patches at full shots — about a tenth of the paper's 1 %-of-all-patches budget. That is the direct cause of the few-shot collapse onto the mean-feature floor, which is why `docs/RESULTS.md` §3 reports the 0.001 / 0.01 / 0.1 ablation instead of quietly raising the default after seeing results.
+- **The memory-bank budget is stated, not implied.** The coreset is drawn from a 10 % random subsample of patches, so `coreset_ratio: 0.1` is 1 % of all patches — the published PatchCore budget — and leaves ≈2500 patches at full shots. `docs/RESULTS.md` §3 reports the 0.01 and 0.001 arms alongside it, because at those budgets the bank holds only `k` or 1 patches and the method stops being patchcore at all.
 
 ## Dataset and licence
 
