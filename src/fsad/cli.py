@@ -182,6 +182,7 @@ def cmd_report(args) -> int:
         out_md=args.out,
         fig_dir=args.fig_dir,
         defect_csv=args.defect_runs,
+        prose_md=args.findings,
     )
     print(f"wrote {out}")
     return 0
@@ -269,6 +270,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_report.add_argument("--bench-dir", default="docs/results")
     p_report.add_argument("--out", default="docs/RESULTS.md")
     p_report.add_argument("--fig-dir", default="docs/figures")
+    p_report.add_argument(
+        "--findings",
+        default="docs/FINDINGS.md",
+        help="hand-written findings to inline at the top (skip if the file is absent)",
+    )
     p_report.set_defaults(func=cmd_report)
 
     return parser

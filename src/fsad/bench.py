@@ -211,7 +211,13 @@ def bench_extractor(cfg, onnx_path: str | Path | None = None, out_csv: str | Pat
 
 
 def bench_search(cfg, out_csv: str | Path | None = None) -> list[dict]:
-    """Latency of the memory-bank search stage alone (not ONNX-exportable)."""
+    """Latency of the memory-bank search stage alone (not ONNX-exportable).
+
+    Measured on CPU *and* on the configured device when a GPU is present. The
+    search half is precisely the cost a CPU-only deployment cannot escape, so a
+    GPU-only number would leave "what does this cost without a GPU?" unanswered --
+    and the extract side of the same table already reports a CPU baseline.
+    """
     device = resolve_device(cfg.get("bench.device", "auto"))
     image_size = int(cfg.get("data.image_size", 256))
     warmup = int(cfg.get("bench.warmup", 5))
@@ -222,28 +228,33 @@ def bench_search(cfg, out_csv: str | Path | None = None) -> list[dict]:
     dim = extractor.out_channels
     rows: list[dict] = []
 
-    for bank_size in (256, 1024, 4096, 16384):
-        bank = torch.randn(bank_size, dim, device=device)
-        queries = torch.randn(1, n_patches, dim, device=device)
-        reset_gpu_peak(device)
-        ms = _time(lambda: pairwise_min_dist(queries, bank), warmup, iters, device)
-        rows.append(
-            {
-                "stage": "bank_search",
-                "backend": "torch-cdist",
-                "dtype": "fp32",
-                "device": device.type,
-                "batch_size": 1,
-                "image_size": image_size,
-                "bank_size": bank_size,
-                "n_patches": n_patches,
-                "patch_dim": dim,
-                "ms_per_batch": round(ms, 2),
-                "ms_per_image": round(ms, 2),
-                "images_per_sec": round(1000.0 / ms, 1) if ms > 0 else float("nan"),
-                "peak_gpu_mb": peak_gpu_mb(device),
-            }
-        )
+    devices = [torch.device("cpu")]
+    if device.type == "cuda":
+        devices.append(device)
+
+    for dev in devices:
+        for bank_size in (256, 1024, 4096, 16384):
+            bank = torch.randn(bank_size, dim, device=dev)
+            queries = torch.randn(1, n_patches, dim, device=dev)
+            reset_gpu_peak(dev)
+            ms = _time(lambda: pairwise_min_dist(queries, bank), warmup, iters, dev)
+            rows.append(
+                {
+                    "stage": "bank_search",
+                    "backend": "torch-cdist",
+                    "dtype": "fp32",
+                    "device": dev.type,
+                    "batch_size": 1,
+                    "image_size": image_size,
+                    "bank_size": bank_size,
+                    "n_patches": n_patches,
+                    "patch_dim": dim,
+                    "ms_per_batch": round(ms, 2),
+                    "ms_per_image": round(ms, 2),
+                    "images_per_sec": round(1000.0 / ms, 1) if ms > 0 else float("nan"),
+                    "peak_gpu_mb": peak_gpu_mb(dev),
+                }
+            )
     _write_csv(rows, out_csv)
     return rows
 

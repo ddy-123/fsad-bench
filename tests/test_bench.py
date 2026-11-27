@@ -36,9 +36,15 @@ def test_bench_extractor_records_cpu_latency(tiny_cfg, tmp_path):
 
 def test_bench_search_scales_with_bank_size(tiny_cfg, tmp_path):
     rows = bench_search(tiny_cfg, out_csv=tmp_path / "search.csv")
-    assert len(rows) == 4
-    assert [r["bank_size"] for r in rows] == [256, 1024, 4096, 16384]
-    assert all(r["n_patches"] == 64 for r in rows)
+    by_device: dict[str, list[dict]] = {}
+    for row in rows:
+        by_device.setdefault(row["device"], []).append(row)
+    # CPU is always measured; CUDA is added when the machine has it.
+    assert "cpu" in by_device
+    for device_rows in by_device.values():
+        assert len(device_rows) == 4
+        assert [r["bank_size"] for r in device_rows] == [256, 1024, 4096, 16384]
+        assert all(r["n_patches"] == 64 for r in device_rows)
 
 
 def test_run_bench_writes_both_csvs(tiny_cfg, tmp_path):
