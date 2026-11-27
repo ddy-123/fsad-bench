@@ -20,8 +20,6 @@ model:
 eval:
   methods:
   - patchcore
-  - padim
-  - meanfeat
   shots:
   - 1
   - 2
@@ -37,6 +35,8 @@ eval:
   pro: false
   pixel_smooth_sigma: 4.0
   groups: {}
+  image_agg: topfrac
+  image_agg_frac: 0.01
 patchcore:
   sampling_ratio: 0.1
   coreset_ratio: 0.01

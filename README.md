@@ -20,21 +20,18 @@ Most anomaly-detection repositories report a single number. This one tries to an
 
 ## Status
 
-The pipeline is complete and tested (60 tests, CPU-only, no dataset required).
+The pipeline is complete and tested (63 tests, CPU-only, no dataset required).
 `docs/RESULTS.md` now holds **measured** numbers: 5 MVTec AD categories × 3 methods ×
 6 shot budgets × 3 seeds (270 runs), a coreset ablation at three bank budgets, and a
 deployment profile with both halves timed on CPU and GPU.
 
-The headline is not flattering, and it is reported as measured. PaDiM leads at
-every shot count, but the *slopes* are identical — `k = all` → `k = 1` costs 31.4
-AUROC points for PatchCore and 31.7 for PaDiM — so the difference is level, not
-degradation rate. At full shots PatchCore beats PaDiM on bottle and metal_nut,
-ties on transistor and screw, and loses 23.8 points on grid; the category average
-hides a method that is excellent on four classes and unusable on the fifth. At
-`k = 1` both are close to useless at a 5 % false-alarm budget (TPR@FPR5 0.22 and
-0.18). The ablation in §3 prices the memory bank, and §2 shows that at full shots
-three quarters of the remaining misses are aggregation failures, not feature
-failures.
+The headline is not flattering, and it is reported as measured. Below full shots
+PatchCore and PaDiM are effectively the same curve — `k = all` → `k = 1` costs 30.4
+AUROC points for PatchCore and 31.0 for PaDiM, and they sit within 4.4 points of each
+other at every shot count. The method difference shows up only at full shots, and
+almost entirely in one category: PatchCore wins bottle, metal_nut and screw, ties
+transistor, and loses **10.0 points on grid**. At a 5 % false-alarm budget one normal
+image buys a 0.30 recall; the whole image set buys 0.76.
 
 Three methods are implemented from scratch, deliberately without importing `anomalib`:
 
@@ -143,7 +140,8 @@ Three things here are opinions, not defaults, and they change the numbers:
 
 Stated explicitly, because these are exactly the questions a reviewer should ask, and a number quoted without them is not comparable:
 
-- **PatchCore**: no k-NN reweighting (`n_neighbors` softmax term) of the patch scores; the image score is the plain maximum of patch distances. Scores are PixelCore-style **squared** distances. Therefore this implementation is *not* expected to reproduce the published 99.1% image AUROC, and no paper number is quoted as a result here.
+- **PatchCore**: no k-NN reweighting (`n_neighbors` softmax term) of the patch scores. Scores are PixelCore-style **squared** distances. Therefore this implementation is *not* expected to reproduce the published 99.1% image AUROC, and no paper number is quoted as a result here.
+- **The image score is not `max` over patches.** All three methods use the mean of the top 1 % of patch scores (`eval.image_agg`), because a single patch deciding the image score lets a few unusual normal images lift the whole threshold. This is worth 5.3 AUROC points for PatchCore overall (15.0 on `grid`), 1.4 for PaDiM, and it *costs* the mean-feature floor 3.2 — all three are reported, and the `max` read-out is archived in `docs/results/agg_max/` rather than deleted.
 - **PaDiM**: random selection of 100 channels from the concatenated descriptor, per-position covariance with `eps` shrinkage, Gaussian-smoothed Mahalanobis map. At `k = 1` the covariance degenerates to `eps · I` and the score becomes a scaled L2 distance — that is a finding to report, not a bug to hide.
 - **Inputs** are force-resized to `256 × 256`, which distorts the aspect ratio of non-square categories (e.g. `transistor`). Masks are resized with NEAREST, the anomaly map with bilinear + Gaussian (`pixel_smooth_sigma`).
 - **PRO** is averaged over defect-containing images only; normal images contribute to the false-positive axis but not to the overlap.

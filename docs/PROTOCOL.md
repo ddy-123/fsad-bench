@@ -48,7 +48,18 @@ difference between methods cannot come from re-extracting features.
 
 - patch score = minimum **squared** L2 distance to the memory bank (PatchCore),
   per-position Mahalanobis² (PaDiM), L2 to the global mean (meanfeat)
-- image score = `max` over patches, for all three methods
+- image score = **mean of the top `image_agg_frac` of patch scores** (default
+  `0.01`, i.e. the 11 hottest of 1024 patches), applied identically to all three
+  methods so that a method difference cannot come from a different read-out rule.
+  `eval.image_agg: max` restores the single-hottest-patch rule, which is kept as
+  the reference read-out and is reported next to the shipped one.
+    * why: `max` lets one patch decide the image score, so a handful of unusual
+      *normal* images can lift the whole threshold. On MVTec AD at full shots this
+      costs patchcore 15.0 points of AUROC on `grid`, 7.4 on `transistor` and 4.2
+      on `screw`; the same change moves padim by +1.4 and *costs* the
+      mean-feature floor 3.2 points, which is reported rather than hidden.
+    * the threshold at FPR = 5% remains the 95th percentile of normal image
+      scores, i.e. the estimator is unchanged; only the image statistic is.
 - pixel map = patch grid → bilinear upsample to `(S, S)` → Gaussian with
   `sigma = pixel_smooth_sigma` (default 4.0, matching the published PatchCore pixel
   protocol; set `0` to see the blocky raw map)
