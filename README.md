@@ -156,5 +156,5 @@ Stated explicitly, because these are exactly the questions a reviewer should ask
 
 - [x] Run the 5-category sweep on MVTec AD and publish `docs/RESULTS.md`
 - [ ] Add EfficientAD as a fourth method (it fits in 8 GB, unlike a diffusion baseline)
-- [ ] Turn the misdetection export into a structured bad-case file for failure-hypothesis testing
+- [x] Turn the misdetection export into a structured bad-case file (`badcases.csv`: `mask_hit_rate`, `false_area`, image/pixel thresholds, `--badcase-cap`)
 - [ ] Optional: VisA cross-dataset transfer (`data.root` already supports it)
