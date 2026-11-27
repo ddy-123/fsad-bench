@@ -22,6 +22,9 @@ eval:
   device: auto
   pro: false              # per-region-overlap is ~5x slower; opt in when needed
   pixel_smooth_sigma: 4.0 # Gaussian on the upsampled map before pixel metrics
+  image_agg: topfrac      # image score = mean of the top `image_agg_frac` patches
+  image_agg_frac: 0.01    # 1% of 1024 patches = 11; `max` is the reference read-out
+                          # and is reported next to this one in docs/RESULTS.md §2
 
 patchcore:
   sampling_ratio: 0.1     # random patch subsample before greedy coreset

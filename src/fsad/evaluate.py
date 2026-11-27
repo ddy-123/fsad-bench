@@ -17,7 +17,7 @@ import torch.nn.functional as F
 
 from fsad.data import Sample, build_index, category_group, k_shot_indices
 from fsad.features import FeatureExtractor
-from fsad.methods import build_method
+from fsad.methods import aggregate_image_scores, build_method
 from fsad.metrics import auroc, pixel_auroc, pro_score, tpr_at_fpr
 from fsad.utils import (
     Timer,
@@ -264,6 +264,8 @@ def run_sweep(
     smooth_sigma = float(cfg.get("eval.pixel_smooth_sigma", 4.0))
     want_pro = bool(cfg.get("eval.pro", False))
     group_overrides = cfg.get("eval.groups") or {}
+    agg_mode = str(cfg.get("eval.image_agg", "max"))
+    agg_frac = float(cfg.get("eval.image_agg_frac", 0.01))
 
     categories = categories or list(cfg.get("data.categories"))
     methods = methods or list(cfg.get("eval.methods"))
@@ -327,7 +329,14 @@ def run_sweep(
                     if device.type == "cuda":
                         torch.cuda.synchronize()
                     with Timer() as score_timer:
-                        image_scores, patch_scores = method.score(test_feats)
+                        _, patch_scores = method.score(test_feats)
+                        # Image score is a protocol-level aggregation over the patch
+                        # map, applied the same way to all three methods, so a
+                        # difference between methods cannot come from a different
+                        # read-out rule.
+                        image_scores = aggregate_image_scores(
+                            patch_scores.detach(), mode=agg_mode, frac=agg_frac
+                        )
                     if device.type == "cuda":
                         torch.cuda.synchronize()
 
@@ -339,6 +348,7 @@ def run_sweep(
                         "method": method_name,
                         "shots": _fmt_k(k),
                         "seed": seed,
+                        "image_agg": agg_mode,
                         "n_train_used": len(chosen),
                         "n_test": len(test_samples),
                         "n_test_defect": int(labels.sum()),

@@ -14,6 +14,7 @@ library call hides.
 
 from __future__ import annotations
 
+import math
 from typing import Sequence
 
 import torch
@@ -110,6 +111,37 @@ class BaseMethod:
         return {"method": self.name}
 
 
+def aggregate_image_scores(
+    patch_scores: torch.Tensor,
+    mode: str = "max",
+    frac: float = 0.01,
+    k: int = 5,
+) -> torch.Tensor:
+    """Collapse a patch-score map into one image score.
+
+    Aggregation is a *protocol* choice, applied identically to every method, not a
+    per-method detail -- which is why it lives here and is called from
+    ``evaluate.run_sweep`` rather than inside each ``score()``.
+
+    ``max`` is the classic choice and is kept as the reference. It is also the
+    least robust one: a single idiosyncratic patch decides the image score, so a
+    few unusual normal images can lift the whole threshold. ``topfrac`` averages
+    the highest ``frac`` of patches, which is what ``docs/RESULTS.md`` §2 reports
+    as the shipped default (0.01 -> the top 1 % of the grid, 11 of 1024 patches).
+    """
+    if mode == "max":
+        return patch_scores.max(dim=1).values
+    n_patches = int(patch_scores.shape[1])
+    if mode == "topfrac":
+        n = max(1, int(math.ceil(float(frac) * n_patches)))
+    elif mode == "topk":
+        n = max(1, int(k))
+    else:
+        raise ValueError(f"unknown aggregation mode {mode!r}; use max, topfrac or topk")
+    n = min(n, n_patches)
+    return torch.sort(patch_scores, dim=1, descending=True).values[:, :n].mean(dim=1)
+
+
 # --------------------------------------------------------------------------
 # PatchCore
 # --------------------------------------------------------------------------
@@ -138,21 +170,28 @@ class PatchCore(BaseMethod):
 
     @torch.no_grad()
     def fit(self, train_patches: Sequence[torch.Tensor]) -> "PatchCore":
-        x = torch.cat([t.float().to(self.device).reshape(-1, t.shape[-1]) for t in train_patches], dim=0)
+        # Cap and subsample on the host, then move the survivors to the device.
+        # Concatenating every patch on the GPU first defeats max_train_patches
+        # entirely: a 512 px grid run needs 6.2 GiB for the cat alone and dies
+        # before the cap is ever applied. The RNG call sequence is unchanged, so
+        # the selected patches are bit-identical to the previous implementation.
+        dim = int(train_patches[0].shape[-1])
+        x = torch.cat([t.float().reshape(-1, dim) for t in train_patches], dim=0)
         n_raw = x.shape[0]
         generator = torch.Generator(device="cpu").manual_seed(self.seed)
 
         if n_raw > self.max_train_patches:
-            keep = torch.randperm(n_raw, generator=generator)[: self.max_train_patches].to(x.device)
+            keep = torch.randperm(n_raw, generator=generator)[: self.max_train_patches]
             x = x[keep]
         n_capped = x.shape[0]
 
         if self.sampling_ratio < 1.0:
             n_keep = max(1, int(round(n_capped * self.sampling_ratio)))
-            idx = torch.randperm(n_capped, generator=generator)[:n_keep].to(x.device)
+            idx = torch.randperm(n_capped, generator=generator)[:n_keep]
             x = x[idx]
         n_sampled = x.shape[0]
 
+        x = x.to(self.device)
         n_centers = max(1, int(round(n_sampled * self.coreset_ratio)))
         chosen = greedy_coreset(x, n_centers, seed_from("coreset", self.seed))
         self.bank = x[chosen].contiguous()

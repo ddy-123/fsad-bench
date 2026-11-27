@@ -133,3 +133,14 @@ def test_cli_eval_end_to_end(dataset, tmp_path):
 
     assert main(["report", "--runs", str(out_csv), "--bench-dir", str(tmp_path), "--out", str(tmp_path / "R.md"), "--fig-dir", str(tmp_path / "figs")]) == 0
     assert (tmp_path / "R.md").is_file()
+
+
+def test_repeated_set_flags_accumulate():
+    """`--set a=1 --set b=2` must keep both overrides, not silently drop the first."""
+    from fsad.cli import _parse_sets, build_parser
+
+    args = build_parser().parse_args(
+        ["eval", "--set", "eval.image_agg=max", "--set", "patchcore.coreset_ratio=0.3"]
+    )
+    overrides = _parse_sets(args.sets)
+    assert overrides == {"eval.image_agg": "max", "patchcore.coreset_ratio": 0.3}

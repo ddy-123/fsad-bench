@@ -62,6 +62,31 @@ def test_patchcore_scores_an_unseen_patch_positive():
     assert image_scores.item() > 0.0
 
 
+def test_aggregate_image_scores_modes_agree_at_the_extremes():
+    from fsad.methods import aggregate_image_scores
+
+    torch.manual_seed(0)
+    patch_scores = torch.rand(3, 10)
+    # max == top1 == topfrac with frac small enough to select a single patch
+    assert torch.allclose(aggregate_image_scores(patch_scores, "max"),
+                          aggregate_image_scores(patch_scores, "topk", k=1))
+    # topfrac=1.0 degenerates to the plain mean over all patches
+    assert torch.allclose(aggregate_image_scores(patch_scores, "topfrac", frac=1.0),
+                          patch_scores.mean(dim=1))
+    # top fraction selects ceil(frac * P) patches: 0.2 * 10 = 2
+    expected = torch.sort(patch_scores, dim=1, descending=True).values[:, :2].mean(dim=1)
+    assert torch.allclose(aggregate_image_scores(patch_scores, "topfrac", frac=0.2), expected)
+
+
+def test_aggregate_image_scores_rejects_unknown_mode():
+    import pytest
+
+    from fsad.methods import aggregate_image_scores
+
+    with pytest.raises(ValueError):
+        aggregate_image_scores(torch.rand(2, 4), "median")
+
+
 def test_patchcore_bank_stats_are_recorded():
     torch.manual_seed(0)
     method = PatchCore(sampling_ratio=0.5, coreset_ratio=0.5).fit([torch.randn(100, 8)])

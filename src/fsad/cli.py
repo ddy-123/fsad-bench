@@ -233,9 +233,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--set",
         dest="sets",
         nargs="+",
+        action="extend",
         default=None,
         metavar="KEY=VALUE",
-        help="override any config key, e.g. --set patchcore.coreset_ratio=0.001",
+        help="override any config key, e.g. --set patchcore.coreset_ratio=0.001. "
+        "Repeatable: --set a=1 --set b=2 keeps both (a bare second --set would "
+        "otherwise silently discard the first).",
     )
     p_eval.add_argument(
         "--no-defect",
