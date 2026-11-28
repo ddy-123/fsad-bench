@@ -84,3 +84,23 @@ jobs:
             cat /tmp/report.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The demo export is deliberately small, so this exercises the censoring branch:
+      # the report must say "not testable" rather than publishing a biased test.
+      - name: Bad-case hypotheses (demo data)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m fsad badcase \
+            --runs runs/demo/runs.csv \
+            --defects runs/demo/by_defect.csv \
+            --badcases runs/demo/badcases.csv \
+            --out runs/demo/BADCASE_REPORT.md
+          grep -q "## Verdicts" runs/demo/BADCASE_REPORT.md
+          grep -qE "^\| H[1-4] " runs/demo/BADCASE_REPORT.md
+          {
+            echo "### bad-case hypotheses"
+            echo '```'
+            head -20 runs/demo/BADCASE_REPORT.md
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

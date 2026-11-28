@@ -188,6 +188,19 @@ def cmd_report(args) -> int:
     return 0
 
 
+def cmd_badcase(args) -> int:
+    from fsad.badcase import build_badcase_report
+
+    out = build_badcase_report(
+        runs_csv=args.runs,
+        badcases_csv=args.badcases,
+        out_md=args.out,
+        defects_csv=args.defects,
+    )
+    print(f"wrote {out}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="fsad",
@@ -279,6 +292,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="hand-written findings to inline at the top (skip if the file is absent)",
     )
     p_report.set_defaults(func=cmd_report)
+
+    p_bad = sub.add_parser(
+        "badcase",
+        help="test declared failure hypotheses against the bad-case export",
+    )
+    p_bad.add_argument("--runs", default="docs/results/runs.csv")
+    p_bad.add_argument("--defects", default="docs/results/by_defect.csv")
+    p_bad.add_argument("--badcases", default="docs/results/badcases.csv")
+    p_bad.add_argument("--out", default="docs/BADCASE_REPORT.md")
+    p_bad.set_defaults(func=cmd_badcase)
 
     return parser
 

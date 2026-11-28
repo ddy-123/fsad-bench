@@ -17,6 +17,7 @@ Most anomaly-detection repositories report a single number. This one tries to an
 | **[docs/RESULTS.md](docs/RESULTS.md)** | the measured numbers: the four findings, every table, both figures |
 | **[docs/PROTOCOL.md](docs/PROTOCOL.md)** | the evaluation protocol — every choice that changes a number, pinned in writing |
 | **[docs/FINDINGS.md](docs/FINDINGS.md)** | the prose findings on their own (this is what gets inlined into RESULTS) |
+| **[docs/BADCASE_REPORT.md](docs/BADCASE_REPORT.md)** | four declared failure hypotheses, tested against an uncapped bad-case export |
 
 ## What this repository measures
 
@@ -102,6 +103,7 @@ Any dataset with the same layout works unchanged — VisA, MPDD, BTAD, or your o
 | `fsad eval` | the `category × method × shots × seed` sweep → `docs/results/runs.csv` |
 | `fsad bench` | latency / throughput / peak memory / ONNX parity → `docs/results/bench_*.csv` |
 | `fsad report` | CSVs → markdown tables + figures in [docs/RESULTS.md](docs/RESULTS.md) |
+| `fsad badcase` | the bad-case export → [docs/BADCASE_REPORT.md](docs/BADCASE_REPORT.md): four declared failure hypotheses, with the ones it cannot test marked as such |
 
 `eval` writes three files, all traceable to `config_used.yaml` in the same folder:
 
