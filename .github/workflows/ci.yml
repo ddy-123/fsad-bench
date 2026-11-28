@@ -39,7 +39,16 @@ jobs:
         run: pip install -e ".[dev,deploy]"
 
       - name: Unit tests
-        run: python -m pytest -q
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pytest -q 2>&1 | tee /tmp/pytest.log
+          {
+            echo "### pytest"
+            echo '```'
+            tail -3 /tmp/pytest.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The point of the demo path is that a reader can reproduce the whole
       # check -> eval -> bench -> report chain without the real dataset.
@@ -60,6 +69,18 @@ jobs:
             --findings runs/demo/no-findings.md
 
       - name: Report artefacts
+        shell: bash
         run: |
-          echo "--- rows in demo runs.csv ---"
-          python -c "import pandas as pd; d=pd.read_csv('runs/demo/runs.csv'); print(len(d), 'rows'); print(d[['method','shots','image_auroc']].head())"
+          set -euo pipefail
+          python - <<'PY' | tee /tmp/report.txt
+          import pandas as pd
+          d = pd.read_csv("runs/demo/runs.csv")
+          print(f"demo sweep: {len(d)} rows across {d.category.nunique()} categories")
+          print(d.pivot_table(index="shots", columns="method", values="image_auroc").round(4).to_string())
+          PY
+          {
+            echo "### demo pipeline"
+            echo '```'
+            cat /tmp/report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

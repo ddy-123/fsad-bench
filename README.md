@@ -1,5 +1,7 @@
 # fsad-bench
 
+[![CI](https://github.com/ddy-123/fsad-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/ddy-123/fsad-bench/actions/workflows/ci.yml)
+
 **Few-shot industrial anomaly detection: a reproducible benchmark, error attribution and deployment profiling.**
 
 Most anomaly-detection repositories report a single number. This one tries to answer the questions a line engineer actually asks before trusting a model:
