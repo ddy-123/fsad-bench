@@ -163,8 +163,11 @@ not the export; the export itself agrees to `< 1e-5`. The assertion threshold is
 - The synthetic demo dataset (`configs/demo_synthetic.yaml`) exercises the pipeline only.
 - Results on a laptop RTX 5060 are not a claim about production throughput; they are a
   relative comparison of stages on one machine.
-- **No VisA numbers exist yet.** The loader and its tests are in place, but the 1.8 GB
-  dataset is not in this repository and no table has been produced from it.
+- **VisA numbers exist (see `docs/VISA_RESULTS.md`) but they are a second evaluation,
+  not a transfer result**: no weights move between datasets, the five VisA categories
+  were not difficulty-matched to the five MVTec ones, and the absolute levels are not
+  comparable to any published VisA row because the bank budget and the read-out are this
+  project's, not the paper's.
 
 ## 9. Cross-dataset transfer (VisA)
 

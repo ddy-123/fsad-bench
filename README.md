@@ -18,6 +18,7 @@ Most anomaly-detection repositories report a single number. This one tries to an
 | **[docs/PROTOCOL.md](docs/PROTOCOL.md)** | the evaluation protocol — every choice that changes a number, pinned in writing |
 | **[docs/FINDINGS.md](docs/FINDINGS.md)** | the prose findings on their own (this is what gets inlined into RESULTS) |
 | **[docs/BADCASE_REPORT.md](docs/BADCASE_REPORT.md)** | four declared failure hypotheses, tested against an uncapped bad-case export |
+| **[docs/VISA_RESULTS.md](docs/VISA_RESULTS.md)** | the same protocol on VisA — where the method ranking flips |
 
 ## What this repository measures
 
@@ -125,6 +126,16 @@ python -m fsad --config configs/visa_5cls.yaml eval   --root /path/to/VisA_20220
 
 The 1.8 GB archive is at `https://amazon-visual-anomaly.s3.us-west-2.amazonaws.com/VisA_20220922.tar`
 (CC BY-NC-SA 4.0, research only — same terms as MVTec, and nothing from it is committed here).
+The archive's SHA-256 is `2eb8690c803ab37de0324772964100169ec8ba1fa3f7e94291c9ca673f40f362`;
+the run behind the link below was taken from a download that matched it.
+
+**Result: [docs/VISA_RESULTS.md](docs/VISA_RESULTS.md).** 270 runs, same protocol, same
+knobs. The headline is that the method ranking **flips**: PaDiM led on every MVTec shot
+count, but on VisA PatchCore overtakes it from `k = 4` and ends 4.1 AUROC points ahead
+(0.8649 vs 0.8243), while degrading *faster* (25.2 points lost from `all` to `k = 1`
+against PaDiM's 17.6). The bad-case hypothesis the MVTec run supported — that
+`mask_hit_rate` orders misses by distance to the threshold — does **not** replicate on
+VisA (effect 0.34 → 0.03), which is exactly what a second dataset is for.
 
 ## Commands
 
