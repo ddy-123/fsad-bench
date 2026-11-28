@@ -126,6 +126,16 @@ result:
 | bank coverage: grid needs more prototypes | grid, `coreset_ratio` 0.1 / 0.3 / 1.0 (bank 2703 / 8109 / 27031) | **rejected** — AUROC 0.691 → 0.670 → 0.656; more bank is slightly *worse* |
 | resolution: glue is sub-patch at 256 px | grid at `image_size` 512 | **not supported** — grid 0.691 → 0.737, but glue only 0.479 → 0.584 (pre-registered bar was 0.70), and the bank doubled at the same time, so resolution is not isolated |
 | positional misalignment of the grid lattice | ±1 patch shift of the score map | **untestable as designed** — the image score is a max, and `min_over_shift(max) ≡ max`, so the test was a no-op; needs bank positions exported |
+| the missing k-NN reweighting explains the grid gap | Eq. 7 of the PatchCore paper implemented as written (denominator over the winning patch's *bank* neighbours), b = 3 and b = 9, same features and bank | **rejected** — it makes every category worse: mean AUROC 0.8870 (plain max) → 0.8607 (b=3) / 0.8737 (b=9), grid 0.6912 → 0.6469 / 0.6605, TPR@FPR5 0.598 → 0.532 / 0.558 |
+
+On that last row: the `max` column of the check reproduces the archived max read-out to four
+decimals (0.8870), so the refit is the same bank the benchmark used — the loss is a property
+of the reweighting, not of a mis-built bank. Two caveats keep this from being a verdict on
+the paper: the text does not pin down `b` (it is a hyperparameter, and the recipe is tuned
+around a much larger bank than the 1 % this project uses), and a faithful comparison would
+need their full bank and their published defaults. What it does establish is that **adding
+the missing term does not close the gap this project was chasing**, which is why it stays a
+documented deviation rather than becoming an implementation.
 
 ### 3. Cost of the coreset: the capacity curve is much flatter than it looked
 

@@ -85,35 +85,46 @@ under `max`, so a few unusual **normal** images lift the threshold; averaging th
 top 11 patches makes the normal tail shorter. padim barely moves because its score
 map is already smooth — which is the expected signature if this explanation is right.
 
-**A diagnostic that had to be demoted — twice.** `badcases.csv` records `mask_hit_rate`:
-the share of the ground-truth mask above the pixel threshold. Misses with a high hit rate
-were read as "aggregation failures — the bank saw it, the score lost it". That reading
-motivated the read-out experiment above, but it does not survive being used as a
+**A diagnostic that has been re-read three times, and the last reading is the useful one.**
+`badcases.csv` records `mask_hit_rate`: the share of the ground-truth mask above the pixel
+threshold. Misses with a high hit rate were first read as "aggregation failures — the bank
+saw it, the score lost it". That reading motivated the read-out experiment above, and the
+read-out change delivered (+5.3 AUROC overall, +15.0 on grid). But it does not work as a
 *progress metric*: the share of misses with `mask_hit_rate ≥ 0.8` at `k = all` was 75.7 %
-under `max` and is **73.2 % under the shipped read-out**, even though AUROC rose 5.3
-points and grid rose 15.
+under `max` and **73.2 % under the shipped read-out**, even though AUROC rose 5.3 points.
 
-Nor do the two groups differ in how close they came:
+That much still stands. What does not stand is the stronger claim I wrote next — that the
+column carries no ordering information at all. It was based on the **capped** export
+(`--badcase-cap 30`), which keeps the highest-scoring misses and therefore compresses
+exactly the difference being measured. On an uncapped export
+(`docs/results/analysis/`, 1728 misses over 45 configurations) the ordering is real:
 
-| misses at `k = all`, patchcore | n | median score / image threshold | IQR |
-|---|---:|---:|---|
-| `mask_hit_rate ≥ 0.8` ("aggregation failure") | 131 | 0.830 | 0.782–0.923 |
-| `mask_hit_rate < 0.8` ("feature failure") | 48 | 0.816 | 0.761–0.867 |
+| misses at `k = all` | method | n (hot) | n (rest) | median score / threshold | effect | verdict |
+|---|---|---:|---:|---:|---:|---|
+| `mask_hit ≥ 0.8` vs rest | patchcore | 257 | 53 | **0.880 vs 0.818** | +0.34 | supported (p < 1e-4) |
+| same | padim | 216 | 68 | 0.901 vs 0.842 | +0.34 | supported |
+| same | meanfeat | 57 | 978 | 0.921 vs 0.953 | −0.24 | rejected |
 
-If the column separated the two failure modes, the high-hit group would sit visibly
-closer to the threshold — the information would be in the map and only lost on the way
-out. It does not sit closer. The reason is arithmetic: the image threshold is the 95th
-percentile of normal *maxima*, the pixel threshold the 95th percentile of normal
-*pixels*, and the former is 1.4–2.9× higher (measured per category/method), so any real
-defect lights up most of its mask without being anomaly-level unusual.
+So: a **weak but real** signal, plus one strong caveat — it is weak enough that the two
+thresholds still live on different scales (image threshold = 95th percentile of normal
+*maxima*, pixel threshold = 95th percentile of normal *pixels*, 1.4–2.9× apart), so any real
+defect lights up much of its mask regardless. Read it as a soft ordering inside one export,
+never as a scoreboard for whether a fix worked, and never from a capped file.
+
+**Misses are not near-misses.** A related idea — that the failures are mostly "just under
+the line" — is rejected: only **38.4 %** of patchcore's misses (119/310, 95 % CI
+33.1–43.9 %) sit within 10 % of the threshold, and the share is nearly the same for padim
+(43.7 %). The pooled figure of 68 % is an artefact of mixing in the floor method, whose
+scores barely vary so every one of its misses looks like a near-miss.
 
 **Where the remaining headroom actually is: the descriptor.** An earlier version of this
 section said it was "aggregation and threshold calibration". The aggregation half was
 right and has been taken (+5.3 points). The calibration half was wrong: relaxing the
-threshold by 5 % (≈ FPR 10 %) recovers only 15.3 % of the high-hit misses and 8.3 % of
-the rest — the residual misses sit a median 17 % below the line, not marginally under it.
-So the misses are not marginal, and the two cheap feature-side levers — more bank, higher
-resolution — are both rejected in the table below.
+threshold by 5 % (≈ FPR 10 %) recovers only 15.3 % of the high-hit misses and 8.3 % of the
+rest. So the misses are not marginal, and the two cheap feature-side levers — more bank,
+higher resolution — are both rejected in the table below. §5 of `docs/BADCASE_REPORT.md`
+now runs these four hypotheses as a script rather than by hand, with the decision rules
+declared in `src/fsad/badcase.py` before the numbers are looked at.
 
 **Explanations tested and rejected** — kept because a rejected hypothesis is a
 result:
@@ -123,6 +134,16 @@ result:
 | bank coverage: grid needs more prototypes | grid, `coreset_ratio` 0.1 / 0.3 / 1.0 (bank 2703 / 8109 / 27031) | **rejected** — AUROC 0.691 → 0.670 → 0.656; more bank is slightly *worse* |
 | resolution: glue is sub-patch at 256 px | grid at `image_size` 512 | **not supported** — grid 0.691 → 0.737, but glue only 0.479 → 0.584 (pre-registered bar was 0.70), and the bank doubled at the same time, so resolution is not isolated |
 | positional misalignment of the grid lattice | ±1 patch shift of the score map | **untestable as designed** — the image score is a max, and `min_over_shift(max) ≡ max`, so the test was a no-op; needs bank positions exported |
+| the missing k-NN reweighting explains the grid gap | Eq. 7 of the PatchCore paper implemented as written (denominator over the winning patch's *bank* neighbours), b = 3 and b = 9, same features and bank | **rejected** — it makes every category worse: mean AUROC 0.8870 (plain max) → 0.8607 (b=3) / 0.8737 (b=9), grid 0.6912 → 0.6469 / 0.6605, TPR@FPR5 0.598 → 0.532 / 0.558 |
+
+On that last row: the `max` column of the check reproduces the archived max read-out to four
+decimals (0.8870), so the refit is the same bank the benchmark used — the loss is a property
+of the reweighting, not of a mis-built bank. Two caveats keep this from being a verdict on
+the paper: the text does not pin down `b` (it is a hyperparameter, and the recipe is tuned
+around a much larger bank than the 1 % this project uses), and a faithful comparison would
+need their full bank and their published defaults. What it does establish is that **adding
+the missing term does not close the gap this project was chasing**, which is why it stays a
+documented deviation rather than becoming an implementation.
 
 ### 3. Cost of the coreset: the capacity curve is much flatter than it looked
 
@@ -182,6 +203,51 @@ the two search rows gives ≈21.7 ms on CPU and ≈1.4 ms on GPU:
 ONNX parity: max absolute difference **1.94e-05** on torch-CPU vs ONNX-CPU
 (threshold 1e-4). The extractor exports cleanly; the search does not export, by
 construction.
+
+### 5. A fourth method: EfficientAD's autoencoder branch, in feature space
+
+The roadmap asked for a fourth method that fits in 8 GB. What is implemented is the
+**autoencoder branch of EfficientAD transplanted into feature space** (`feat_ae`), not
+EfficientAD, for three reasons that are listed on the class itself: it trains on patch
+descriptors instead of pixels (so it satisfies the same `fit(patches)` contract as the
+other three), the student-teacher distillation branch is absent, and the reconstruction
+error is **not** normalised with test-set quantiles — the published recipe does that, and
+this protocol does not fit anything on test data.
+
+| k | feat_ae | patchcore | padim | meanfeat |
+|---:|---:|---:|---:|---:|
+| 1 | 0.6317 | 0.6364 | 0.6416 | 0.4889 |
+| 2 | 0.6580 | 0.6865 | 0.6905 | 0.4807 |
+| 4 | 0.7229 | 0.7401 | 0.7468 | 0.4964 |
+| 8 | 0.7609 | 0.7784 | 0.7749 | 0.4819 |
+| 16 | 0.8041 | 0.8086 | 0.8208 | 0.4862 |
+| all | 0.8482 | 0.9404 | 0.9519 | 0.4869 |
+
+TPR@FPR5 climbs 0.247 → 0.640 across the same range (patchcore 0.305 → 0.760, padim
+0.257 → 0.799).
+
+**My own prediction was wrong, and the wrongness is the finding.** I expected a
+reconstruction model fitted on one image to be useless at `k = 1`. It is not: 0.6317 is a
+dead heat with patchcore (0.6364) and padim (0.6416), and 14 points above the floor. What
+the model learns from a single image is the *shape of the descriptor manifold* — the
+standardisation statistics and the low-rank structure — which is enough to rank.
+
+**It is also the flattest curve in the study.** From `all` to `k = 1` it loses 21.7
+points, against 30.4 for patchcore and 31.0 for padim. The three methods do not differ in
+whether they degrade, but in *where*: the trained method starts level and ends 9.2 points
+behind, the memory banks start level and end highest. A "few-shot" benchmark that only
+reported `k = 1` would rank these three as equivalent.
+
+**The full-shot gap is architectural, not undertrained.** Four times the training budget
+(300 → 1200 Adam steps) moves AUROC from 0.8482 to 0.8584 (+1.0) and TPR@FPR5 from 0.640
+to 0.647, while the reconstruction loss keeps falling (0.370 → 0.325). More optimisation
+does not close the 9-point gap; the 64-unit latent bottleneck, or the absence of the
+nearest-neighbour memory, does.
+
+**Where it collapses is `screw`** (0.6399 at full shots, the worst cell of any method on
+any category; patchcore gets 0.888 there). Per category: bottle 0.9870, metal_nut 0.9765,
+transistor 0.8286, grid 0.8090, screw 0.6399 — the same ordering as the other methods, so
+this is the descriptor failing on that class, not the method disagreeing with them.
 
 ### Known limitations
 
