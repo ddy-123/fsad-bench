@@ -1,0 +1,65 @@
+name: CI
+
+# Two things are checked on every push: the unit tests, and the demo pipeline
+# end to end (synthetic data, so no MVTec download and no licence question).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: pytest + demo pipeline (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # The CPU wheel index first: the default PyPI wheels drag in ~2.5 GB of CUDA
+      # libraries that a runner without a GPU can never use.
+      - name: Install CPU-only torch
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+      # `deploy` is included so the ONNX parity test runs instead of being skipped.
+      - name: Install fsad-bench
+        run: pip install -e ".[dev,deploy]"
+
+      - name: Unit tests
+        run: python -m pytest -q
+
+      # The point of the demo path is that a reader can reproduce the whole
+      # check -> eval -> bench -> report chain without the real dataset.
+      # `--findings` points at a path that does not exist on purpose: the demo
+      # report should not inline the real findings from docs/FINDINGS.md.
+      - name: Demo pipeline end to end
+        run: |
+          python scripts/make_demo_dataset.py --out data/demo
+          python -m fsad --config configs/demo_synthetic.yaml check --no-md5 --out runs/demo/integrity.md
+          python -m fsad --config configs/demo_synthetic.yaml eval --out runs/demo/runs.csv
+          python -m fsad --config configs/demo_synthetic.yaml bench --out-dir runs/demo
+          python -m fsad report \
+            --runs runs/demo/runs.csv \
+            --defect-runs runs/demo/by_defect.csv \
+            --bench-dir runs/demo \
+            --out runs/demo/RESULTS.md \
+            --fig-dir runs/demo/figures \
+            --findings runs/demo/no-findings.md
+
+      - name: Report artefacts
+        run: |
+          echo "--- rows in demo runs.csv ---"
+          python -c "import pandas as pd; d=pd.read_csv('runs/demo/runs.csv'); print(len(d), 'rows'); print(d[['method','shots','image_auroc']].head())"
