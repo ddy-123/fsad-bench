@@ -85,7 +85,7 @@ python -m fsad --config configs/mvtec_5cls.yaml bench
 python -m fsad report
 ```
 
-Any dataset with the same layout works unchanged — VisA, MPDD, BTAD, or your own line data:
+Any dataset in this folder layout works unchanged — MPDD, BTAD, or your own line data:
 
 ```
 <root>/<category>/train/good/*.png
@@ -93,6 +93,38 @@ Any dataset with the same layout works unchanged — VisA, MPDD, BTAD, or your o
 <root>/<category>/test/<defect_type>/*.png
 <root>/<category>/ground_truth/<defect_type>/<stem>_mask.png
 ```
+
+## VisA cross-dataset transfer
+
+VisA is **not** in that layout, despite what this README claimed until it was checked:
+the raw download has no `train/` or `test/` directories at all. It ships an official
+1-class split instead, and the loader reads that split rather than reshaping the folders:
+
+```
+<root>/split_csv/1cls.csv                                   # category, split, label, image_path, mask_path
+<root>/<category>/Data/Images/Normal/*.JPG
+<root>/<category>/Data/Images/Anomaly/*.JPG
+<root>/<category>/Data/Masks/Anomaly/*.png
+```
+
+`build_index` detects a VisA root by the presence of `split_csv/1cls.csv` and indexes
+straight from it, so no ~2 GB copy is made and the published train/test division is the
+one that is used. Two consequences worth knowing before reading any VisA numbers:
+
+- **VisA has no defect taxonomy.** Every anomalous image lives under `Anomaly/`, so the
+  defect label is the single string `anomaly` and the per-defect attribution table
+  degenerates to one row per category. That is a property of the data, not of the loader.
+- **No texture/object split either.** `category_group` returns `unmapped` for VisA
+  categories; set `eval.groups` in the config if you want the attribution table to say
+  something other than "unmapped".
+
+```bash
+python -m fsad --config configs/visa_5cls.yaml check  --root /path/to/VisA_20220922
+python -m fsad --config configs/visa_5cls.yaml eval   --root /path/to/VisA_20220922
+```
+
+The 1.8 GB archive is at `https://amazon-visual-anomaly.s3.us-west-2.amazonaws.com/VisA_20220922.tar`
+(CC BY-NC-SA 4.0, research only — same terms as MVTec, and nothing from it is committed here).
 
 ## Commands
 

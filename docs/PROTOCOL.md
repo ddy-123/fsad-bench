@@ -163,3 +163,21 @@ not the export; the export itself agrees to `< 1e-5`. The assertion threshold is
 - The synthetic demo dataset (`configs/demo_synthetic.yaml`) exercises the pipeline only.
 - Results on a laptop RTX 5060 are not a claim about production throughput; they are a
   relative comparison of stages on one machine.
+- **No VisA numbers exist yet.** The loader and its tests are in place, but the 1.8 GB
+  dataset is not in this repository and no table has been produced from it.
+
+## 9. Cross-dataset transfer (VisA)
+
+VisA is indexed from its own published split, not by reshaping the folders:
+
+| Item | Decision |
+|---|---|
+| split source | `split_csv/1cls.csv` shipped with the dataset; `train` rows become the fitting pool, `test` rows the evaluation set |
+| layout detection | a root containing `split_csv/1cls.csv` is read as VisA; everything else as the MVTec folder layout |
+| defect label | every anomalous image is under `Anomaly/`, so the defect label is the single string `anomaly` and the per-defect table has one row per category |
+| group tag | `unmapped` for all VisA categories (`category_group` only knows MVTec's split); set `eval.groups` to override |
+| knobs | `configs/visa_5cls.yaml` is identical to `configs/mvtec_5cls.yaml` except `data.root` and `data.categories`, so a difference between the two tables is a difference in data |
+
+Because the split comes from the CSV, the leak guard still applies: an image listed in
+both a `train` and a `test` row is an error, not a warning.
+

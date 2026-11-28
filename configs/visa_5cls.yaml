@@ -1,0 +1,56 @@
+# fsad-bench: cross-dataset transfer to VisA (Amazon, CC BY-NC-SA 4.0).
+#
+# The dataset is NOT committed here and is not downloaded by CI. Fetch
+# https://amazon-visual-anomaly.s3.us-west-2.amazonaws.com/VisA_20220922.tar (1.8 GB),
+# extract it, and point --root at the folder that *contains* `split_csv/1cls.csv`.
+#
+# Everything below is deliberately identical to configs/mvtec_5cls.yaml except the
+# dataset, so a difference between the two result tables is a difference in data,
+# not in knobs. VisA ships its own 1-cls split (split_csv/1cls.csv); the loader uses
+# it directly instead of reshaping the folders.
+#
+# Status: the loader, the integrity checks and the end-to-end eval are covered by
+# tests/test_visa.py on a synthetic VisA tree. Numbers on the real 1.8 GB dataset
+# have NOT been produced yet -- there is no results table to cite.
+
+data:
+  root: data/visa
+  categories: [candle, capsules, cashew, macaroni1, pcb1]
+  image_size: 256
+
+model:
+  backbone: wide_resnet50_2
+  layers: [layer2, layer3]
+  pretrained: true
+  init_seed: 0
+  patch_size: 3
+  max_train_patches: 500000
+  batch_size: 8
+
+eval:
+  methods: [patchcore, padim, meanfeat]
+  shots: [1, 2, 4, 8, 16, all]
+  seeds: [0, 1, 2]
+  device: auto
+  pro: false
+  pixel_smooth_sigma: 4.0
+  image_agg: topfrac
+  image_agg_frac: 0.01
+  # VisA has no texture/object taxonomy and no defect taxonomy either; every
+  # anomalous image is labelled "anomaly". Leave this empty rather than inventing
+  # a grouping -- the attribution table will report "unmapped".
+  groups: {}
+
+patchcore:
+  sampling_ratio: 0.1
+  coreset_ratio: 0.1
+
+padim:
+  embed_dim: 100
+  eps: 0.01
+
+bench:
+  device: auto
+  warmup: 5
+  iters: 20
+  batch_sizes: [1, 8, 32]

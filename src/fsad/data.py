@@ -1,7 +1,8 @@
 """Dataset indexing, deterministic k-shot sampling and integrity checks.
 
-The loader targets the MVTec AD folder layout, which has become the de-facto
-convention for industrial anomaly-detection datasets::
+Two layouts are understood:
+
+* the MVTec AD folder layout, which has become the de-facto convention::
 
     <root>/<category>/
         train/good/*.png
@@ -9,8 +10,17 @@ convention for industrial anomaly-detection datasets::
         test/<defect_type>/*.png
         ground_truth/<defect_type>/<stem>_mask.png
 
-Any dataset that follows the same layout (VisA, MPDD, BTAD, your own line data)
-works without code changes.
+* the VisA raw layout, which is **not** the same thing::
+
+    <root>/split_csv/1cls.csv            # category, split, label, image_path, mask_path
+    <root>/<category>/Data/Images/Normal|Anomaly/*.JPG
+    <root>/<category>/Data/Masks/Anomaly/*.png
+
+VisA is indexed straight from its own split CSV instead of being converted: the
+published split is the authoritative train/test division, and copying ~5 GB to
+reshape the folders would also mean inventing a split when the file is missing.
+An earlier version of this docstring claimed VisA "works unchanged", which was
+false -- the raw download has no ``train/`` or ``test/`` directories at all.
 
 Design note: a k-shot subset is a pure function of (category, k, seed). Sampling
 never depends on directory listing order that could change between machines,
@@ -19,6 +29,7 @@ because :func:`list_images` sorts and :func:`seed_from` hashes the triple.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import zipfile
 from dataclasses import dataclass
@@ -29,6 +40,9 @@ import numpy as np
 
 IMG_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
 SPLITS = ("train", "test", "ground_truth")
+
+# VisA ships its official 1-class split as a CSV next to the category folders.
+VISA_SPLIT_CSV = Path("split_csv") / "1cls.csv"
 
 # MVTec AD splits its 15 categories into 5 texture and 10 object-part classes.
 # The distinction matters for attribution: texture categories tend to collapse
@@ -121,12 +135,72 @@ def mask_path_for(gt_dir: Path, stem: str) -> Path | None:
     return None
 
 
+def is_visa_root(root: str | Path) -> bool:
+    """True when ``root`` carries VisA's official split CSV."""
+    return (Path(root) / VISA_SPLIT_CSV).is_file()
+
+
+def visa_categories(root: str | Path) -> list[str]:
+    """Categories listed in VisA's split CSV, in file order."""
+    csv_path = Path(root) / VISA_SPLIT_CSV
+    seen: dict[str, None] = {}
+    with csv_path.open(encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            seen.setdefault((row.get("category") or "").strip(), None)
+    return [c for c in seen if c]
+
+
+def _build_visa_index(root: Path, category: str) -> CategoryIndex:
+    """Index one VisA category from ``split_csv/1cls.csv``.
+
+    VisA has no defect taxonomy: every anomalous image lives under ``Anomaly/``,
+    so the defect label is the single string ``anomaly``. Per-defect attribution
+    therefore degenerates on this dataset, which is a property of the data, not of
+    the loader.
+    """
+    csv_path = root / VISA_SPLIT_CSV
+    train_good: list[Sample] = []
+    test: list[Sample] = []
+    with csv_path.open(encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            if (row.get("category") or "").strip() != category:
+                continue
+            split = (row.get("split") or "").strip().lower()
+            label = (row.get("label") or "").strip().lower()
+            rel_image = (row.get("image_path") or "").strip()
+            if not rel_image:
+                continue
+            image = root / rel_image
+            if split == "train":
+                if label == "normal":
+                    train_good.append(Sample(image, 0, "good"))
+                continue
+            if label == "normal":
+                test.append(Sample(image, 0, "good"))
+                continue
+            rel_mask = (row.get("mask_path") or "").strip()
+            mask = root / rel_mask if rel_mask else None
+            if mask is not None and not mask.is_file():
+                mask = None
+            test.append(Sample(image, 1, "anomaly", mask))
+
+    train_good.sort(key=lambda s: s.path.name)
+    test.sort(key=lambda s: (s.label, s.path.name))
+    return CategoryIndex(category=category, root=root / category, train_good=train_good, test=test)
+
+
 def build_index(root: str | Path, category: str) -> CategoryIndex:
-    """Index one category. Missing directories yield empty lists, not exceptions."""
+    """Index one category. Missing directories yield empty lists, not exceptions.
+
+    Dispatches on the layout: a VisA root is recognised by its ``split_csv/1cls.csv``
+    and indexed from that file; everything else is read as the MVTec folder layout.
+    """
     root = Path(root)
     cdir = root / category
     if not cdir.is_dir():
         raise FileNotFoundError(f"category directory not found: {cdir}")
+    if is_visa_root(root):
+        return _build_visa_index(root, category)
 
     train_good = [Sample(p, 0, "good") for p in list_images(cdir / "train" / "good")]
 
