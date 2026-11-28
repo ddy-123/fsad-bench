@@ -45,13 +45,24 @@ almost entirely in one category: PatchCore wins bottle, metal_nut and screw, tie
 transistor, and loses **10.0 points on grid**. At a 5 % false-alarm budget one normal
 image buys a 0.30 recall; the whole image set buys 0.76.
 
-Three methods are implemented from scratch, deliberately without importing `anomalib`:
+Four methods are implemented from scratch, deliberately without importing `anomalib`:
 
 | Method | Idea | Needs more than 1 image? |
 |---|---|---|
 | `patchcore` | Nearest-neighbour distance to a greedy k-center coreset of normal patch features | no |
 | `padim` | Per-position multivariate Gaussian, Mahalanobis distance | yes (a covariance from one sample is singular) |
 | `meanfeat` | L2 distance to the global mean normal patch — an intentional floor | no |
+| `feat_ae` | Autoencoder reconstruction error in feature space — EfficientAD's AE branch, **not** EfficientAD | no |
+
+`feat_ae` is the fourth method and the only trained one. It is reported separately from the
+main 270-row sweep (`docs/results/ae/`) because it needs a training loop, and its deviations
+from the published EfficientAD are stated on the class and in
+[docs/FINDINGS.md §5](docs/FINDINGS.md): no student-teacher distillation, trained on patch
+descriptors rather than pixels, and no test-set quantile normalisation. Its result is worth
+reading for the shape rather than the level: it ties PatchCore at `k = 1`, is the *flattest*
+curve of the four (21.7 points lost from `all` to `k = 1`, against 30.4 and 31.0), and ends
+9.2 points behind at full shots — where four times the training budget recovers only one
+point.
 
 The `meanfeat` floor exists so that a reader can tell how much of a number comes from the memory bank and how much would come from *any* descriptor.
 

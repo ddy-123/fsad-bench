@@ -186,6 +186,51 @@ ONNX parity: max absolute difference **1.94e-05** on torch-CPU vs ONNX-CPU
 (threshold 1e-4). The extractor exports cleanly; the search does not export, by
 construction.
 
+### 5. A fourth method: EfficientAD's autoencoder branch, in feature space
+
+The roadmap asked for a fourth method that fits in 8 GB. What is implemented is the
+**autoencoder branch of EfficientAD transplanted into feature space** (`feat_ae`), not
+EfficientAD, for three reasons that are listed on the class itself: it trains on patch
+descriptors instead of pixels (so it satisfies the same `fit(patches)` contract as the
+other three), the student-teacher distillation branch is absent, and the reconstruction
+error is **not** normalised with test-set quantiles — the published recipe does that, and
+this protocol does not fit anything on test data.
+
+| k | feat_ae | patchcore | padim | meanfeat |
+|---:|---:|---:|---:|---:|
+| 1 | 0.6317 | 0.6364 | 0.6416 | 0.4889 |
+| 2 | 0.6580 | 0.6865 | 0.6905 | 0.4807 |
+| 4 | 0.7229 | 0.7401 | 0.7468 | 0.4964 |
+| 8 | 0.7609 | 0.7784 | 0.7749 | 0.4819 |
+| 16 | 0.8041 | 0.8086 | 0.8208 | 0.4862 |
+| all | 0.8482 | 0.9404 | 0.9519 | 0.4869 |
+
+TPR@FPR5 climbs 0.247 → 0.640 across the same range (patchcore 0.305 → 0.760, padim
+0.257 → 0.799).
+
+**My own prediction was wrong, and the wrongness is the finding.** I expected a
+reconstruction model fitted on one image to be useless at `k = 1`. It is not: 0.6317 is a
+dead heat with patchcore (0.6364) and padim (0.6416), and 14 points above the floor. What
+the model learns from a single image is the *shape of the descriptor manifold* — the
+standardisation statistics and the low-rank structure — which is enough to rank.
+
+**It is also the flattest curve in the study.** From `all` to `k = 1` it loses 21.7
+points, against 30.4 for patchcore and 31.0 for padim. The three methods do not differ in
+whether they degrade, but in *where*: the trained method starts level and ends 9.2 points
+behind, the memory banks start level and end highest. A "few-shot" benchmark that only
+reported `k = 1` would rank these three as equivalent.
+
+**The full-shot gap is architectural, not undertrained.** Four times the training budget
+(300 → 1200 Adam steps) moves AUROC from 0.8482 to 0.8584 (+1.0) and TPR@FPR5 from 0.640
+to 0.647, while the reconstruction loss keeps falling (0.370 → 0.325). More optimisation
+does not close the 9-point gap; the 64-unit latent bottleneck, or the absence of the
+nearest-neighbour memory, does.
+
+**Where it collapses is `screw`** (0.6399 at full shots, the worst cell of any method on
+any category; patchcore gets 0.888 there). Per category: bottle 0.9870, metal_nut 0.9765,
+transistor 0.8286, grid 0.8090, screw 0.6399 — the same ordering as the other methods, so
+this is the descriptor failing on that class, not the method disagreeing with them.
+
 ### Known limitations
 
 1. **The read-out rule is a declared choice with a measurable price.**

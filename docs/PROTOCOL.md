@@ -49,8 +49,8 @@ difference between methods cannot come from re-extracting features.
 - patch score = minimum **squared** L2 distance to the memory bank (PatchCore),
   per-position Mahalanobis² (PaDiM), L2 to the global mean (meanfeat)
 - image score = **mean of the top `image_agg_frac` of patch scores** (default
-  `0.01`, i.e. the 11 hottest of 1024 patches), applied identically to all three
-  methods so that a method difference cannot come from a different read-out rule.
+  `0.01`, i.e. the 11 hottest of 1024 patches), applied identically to every method so
+  that a method difference cannot come from a different read-out rule.
   `eval.image_agg: max` restores the single-hottest-patch rule, which is kept as
   the reference read-out and is reported next to the shipped one.
     * why: `max` lets one patch decide the image score, so a handful of unusual
@@ -183,4 +183,22 @@ VisA is indexed from its own published split, not by reshaping the folders:
 
 Because the split comes from the CSV, the leak guard still applies: an image listed in
 both a `train` and a `test` row is an error, not a warning.
+
+## 10. The fourth method (`feat_ae`) is not EfficientAD
+
+The roadmap asked for a fourth method that fits in 8 GB. What is implemented is
+EfficientAD's **autoencoder branch, transplanted into feature space**, and the report
+never calls it EfficientAD. Three deviations:
+
+| Item | Published EfficientAD | Here | Why |
+|---|---|---|---|
+| input | pixels, trained end to end | patch descriptors (the same 1536-d map the other methods see) | keeps the shared `fit(patches)` contract and makes the comparison about the scoring rule, not the backbone |
+| components | student-teacher distillation **and** an autoencoder | autoencoder only | the distillation branch needs image-level gradients and a training schedule that the few-shot grid cannot pay for 90 times |
+| score normalisation | test-set quantiles | none (raw reconstruction error) | §1: nothing is fitted on the test split |
+
+Consequences that must travel with any number quoted from it: it is a *different method*
+from the paper's, its ceiling at full shots is set by a 64-unit latent bottleneck rather
+than by its training budget (four times the steps buys one AUROC point), and it is
+reported in `docs/results/ae/` rather than in the main table — because it trains, it does
+not belong to the store-and-compare family the sweep is built around.
 
