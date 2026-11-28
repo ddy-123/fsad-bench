@@ -37,6 +37,18 @@ padim:
   embed_dim: 100          # random channel reduction before per-position Gaussian
   eps: 0.01               # covariance shrinkage
 
+# Fourth method. Not part of the main 270-row sweep; run it with
+#   python -m fsad --config configs/mvtec_5cls.yaml eval --root <root> \
+#       --methods feat_ae --out docs/results/ae/runs.csv
+# It is EfficientAD's autoencoder branch transplanted into feature space; the
+# deviations are on the class docstring and in docs/FINDINGS.md section 5.
+feat_ae:
+  latent: 64
+  steps: 300
+  lr: 0.001
+  batch_size: 1024
+  max_train_patches: 50000
+
 bench:
   device: auto
   warmup: 5

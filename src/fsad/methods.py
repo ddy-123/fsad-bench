@@ -18,6 +18,7 @@ import math
 from typing import Sequence
 
 import torch
+import torch.nn as nn
 
 from fsad.utils import human_mb, seed_from
 
@@ -332,7 +333,117 @@ class MeanFeature(BaseMethod):
         return {"method": self.name, **self.stats}
 
 
-METHODS = {"patchcore": PatchCore, "padim": PaDiM, "meanfeat": MeanFeature}
+class FeatureAutoEncoder(BaseMethod):
+    """The autoencoder branch of EfficientAD, transplanted into feature space.
+
+    Deliberately *not* called EfficientAD. Three deviations, all of which matter when
+    reading its numbers:
+
+    * **Feature space, not pixels.** EfficientAD trains a student network end to end on
+      images; this trains a small MLP to reconstruct normal patch descriptors. That keeps
+      the benchmark's ``fit(patches)`` contract, costs seconds per configuration instead
+      of minutes, and makes the method comparable with the other three on the same
+      descriptors.
+    * **No student-teacher distillation.** Only the autoencoder half is implemented; the
+      student/teacher branch and its hard-feature-mining penalty are not.
+    * **Train-set normalisation.** The published recipe normalises the anomaly map with
+      quantiles taken from the *test* split. This protocol does not fit anything on test
+      data, so the reconstruction error is reported raw.
+
+    Consequence worth knowing in advance: a reconstruction model fitted on one image
+    simply memorises that image, so at ``k = 1`` this method should be expected to be
+    worse than the memory-bank methods rather than better.
+    """
+
+    name = "feat_ae"
+
+    def __init__(
+        self,
+        latent: int = 64,
+        steps: int = 300,
+        lr: float = 1e-3,
+        batch_size: int = 1024,
+        max_train_patches: int = 50_000,
+        seed: int = 0,
+        device: torch.device | str = "cpu",
+    ) -> None:
+        self.latent = int(latent)
+        self.steps = int(steps)
+        self.lr = float(lr)
+        self.batch_size = int(batch_size)
+        self.max_train_patches = int(max_train_patches)
+        self.seed = int(seed)
+        self.device = torch.device(device)
+        self.model: nn.Sequential | None = None
+        self.mu: torch.Tensor | None = None
+        self.sd: torch.Tensor | None = None
+        self.stats: dict = {}
+
+    def fit(self, train_patches: Sequence[torch.Tensor]) -> "FeatureAutoEncoder":
+        torch.manual_seed(self.seed)
+        dim = int(train_patches[0].shape[-1])
+        x = torch.cat([t.float().reshape(-1, dim) for t in train_patches], dim=0)
+        n_total = int(x.shape[0])
+        generator = torch.Generator(device="cpu").manual_seed(self.seed)
+        if n_total > self.max_train_patches:
+            keep = torch.randperm(n_total, generator=generator)[: self.max_train_patches]
+            x = x[keep]
+        x = x.to(self.device)
+
+        self.mu = x.mean(dim=0)
+        self.sd = x.std(dim=0).clamp_min(1e-6)
+        z = (x - self.mu) / self.sd
+
+        self.model = nn.Sequential(
+            nn.Linear(dim, self.latent),
+            nn.ReLU(inplace=True),
+            nn.Linear(self.latent, dim),
+        ).to(self.device)
+        opt = torch.optim.Adam(self.model.parameters(), lr=self.lr)
+        n = int(z.shape[0])
+        first = last = float("nan")
+        for step in range(self.steps):
+            idx = torch.randint(n, (min(self.batch_size, n),), generator=generator).to(self.device)
+            batch = z[idx]
+            loss = torch.nn.functional.mse_loss(self.model(batch), batch)
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            opt.step()
+            if step == 0:
+                first = float(loss.detach())
+            last = float(loss.detach())
+
+        self.stats = {
+            "n_patches_total": n_total,
+            "n_patches_trained": n,
+            "latent": self.latent,
+            "steps": self.steps,
+            "loss_first": round(first, 6),
+            "loss_last": round(last, 6),
+        }
+        return self
+
+    @torch.no_grad()
+    def score(self, patches: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        if self.model is None or self.mu is None or self.sd is None:
+            raise RuntimeError("call fit() before score()")
+        x = patches.float().to(self.device)
+        shape = x.shape
+        z = (x.reshape(-1, shape[-1]) - self.mu) / self.sd
+        recon = self.model(z)
+        err = (recon - z).pow(2).mean(dim=-1).view(shape[0], -1)
+        return err.max(dim=1).values, err
+
+    def describe(self) -> dict:
+        return {"method": self.name, **self.stats}
+
+
+METHODS = {
+    "patchcore": PatchCore,
+    "padim": PaDiM,
+    "meanfeat": MeanFeature,
+    "feat_ae": FeatureAutoEncoder,
+}
 
 
 def build_method(name: str, cfg, device: torch.device | str, seed: int) -> BaseMethod:
@@ -355,4 +466,14 @@ def build_method(name: str, cfg, device: torch.device | str, seed: int) -> BaseM
         )
     if name == "meanfeat":
         return MeanFeature(device=device)
+    if name == "feat_ae":
+        return FeatureAutoEncoder(
+            latent=cfg.get("feat_ae.latent", 64),
+            steps=cfg.get("feat_ae.steps", 300),
+            lr=cfg.get("feat_ae.lr", 1e-3),
+            batch_size=cfg.get("feat_ae.batch_size", 1024),
+            max_train_patches=cfg.get("feat_ae.max_train_patches", 50_000),
+            seed=seed,
+            device=device,
+        )
     raise ValueError(f"unknown method {name!r}; choose from {sorted(METHODS)}")
