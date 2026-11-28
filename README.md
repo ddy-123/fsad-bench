@@ -8,6 +8,14 @@ Most anomaly-detection repositories report a single number. This one tries to an
 
 ---
 
+## Documentation
+
+| Document | What is in it |
+|---|---|
+| **[docs/RESULTS.md](docs/RESULTS.md)** | the measured numbers: the four findings, every table, both figures |
+| **[docs/PROTOCOL.md](docs/PROTOCOL.md)** | the evaluation protocol — every choice that changes a number, pinned in writing |
+| **[docs/FINDINGS.md](docs/FINDINGS.md)** | the prose findings on their own (this is what gets inlined into RESULTS) |
+
 ## What this repository measures
 
 | Question | How it is answered |
@@ -21,7 +29,7 @@ Most anomaly-detection repositories report a single number. This one tries to an
 ## Status
 
 The pipeline is complete and tested (63 tests, CPU-only, no dataset required).
-`docs/RESULTS.md` now holds **measured** numbers: 5 MVTec AD categories × 3 methods ×
+[docs/RESULTS.md](docs/RESULTS.md) now holds **measured** numbers: 5 MVTec AD categories × 3 methods ×
 6 shot budgets × 3 seeds (270 runs), a coreset ablation at three bank budgets, and a
 deployment profile with both halves timed on CPU and GPU.
 
@@ -91,7 +99,7 @@ Any dataset with the same layout works unchanged — VisA, MPDD, BTAD, or your o
 | `fsad check` | dataset integrity: layout, duplicate normals, train/test leak, defects without masks |
 | `fsad eval` | the `category × method × shots × seed` sweep → `docs/results/runs.csv` |
 | `fsad bench` | latency / throughput / peak memory / ONNX parity → `docs/results/bench_*.csv` |
-| `fsad report` | CSVs → markdown tables + figures in `docs/RESULTS.md` |
+| `fsad report` | CSVs → markdown tables + figures in [docs/RESULTS.md](docs/RESULTS.md) |
 
 `eval` writes three files, all traceable to `config_used.yaml` in the same folder:
 
@@ -145,7 +153,7 @@ Stated explicitly, because these are exactly the questions a reviewer should ask
 - **PaDiM**: random selection of 100 channels from the concatenated descriptor, per-position covariance with `eps` shrinkage, Gaussian-smoothed Mahalanobis map. At `k = 1` the covariance degenerates to `eps · I` and the score becomes a scaled L2 distance — that is a finding to report, not a bug to hide.
 - **Inputs** are force-resized to `256 × 256`, which distorts the aspect ratio of non-square categories (e.g. `transistor`). Masks are resized with NEAREST, the anomaly map with bilinear + Gaussian (`pixel_smooth_sigma`).
 - **PRO** is averaged over defect-containing images only; normal images contribute to the false-positive axis but not to the overlap.
-- **The memory-bank budget is stated, not implied.** The coreset is drawn from a 10 % random subsample of patches, so `coreset_ratio: 0.1` is 1 % of all patches — the published PatchCore budget — and leaves ≈2500 patches at full shots. `docs/RESULTS.md` §3 reports the 0.01 and 0.001 arms alongside it, because at those budgets the bank holds only `k` or 1 patches and the method stops being patchcore at all.
+- **The memory-bank budget is stated, not implied.** The coreset is drawn from a 10 % random subsample of patches, so `coreset_ratio: 0.1` is 1 % of all patches — the published PatchCore budget — and leaves ≈2500 patches at full shots. [Section 3 of the results](docs/RESULTS.md) reports the 0.01 and 0.001 arms alongside it, because at those budgets the bank holds only `k` or 1 patches and the method stops being patchcore at all.
 
 ## Dataset and licence
 
@@ -154,7 +162,7 @@ Stated explicitly, because these are exactly the questions a reviewer should ask
 
 ## Roadmap
 
-- [x] Run the 5-category sweep on MVTec AD and publish `docs/RESULTS.md`
+- [x] Run the 5-category sweep on MVTec AD and publish [docs/RESULTS.md](docs/RESULTS.md)
 - [ ] Add EfficientAD as a fourth method (it fits in 8 GB, unlike a diffusion baseline)
 - [x] Turn the misdetection export into a structured bad-case file (`badcases.csv`: `mask_hit_rate`, `false_area`, image/pixel thresholds, `--badcase-cap`)
 - [ ] Optional: VisA cross-dataset transfer (`data.root` already supports it)
