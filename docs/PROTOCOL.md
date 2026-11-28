@@ -110,14 +110,23 @@ percentile of normal *pixels*, and the former is 1.4–2.9× larger — so a def
 most of its mask "hot" and still sit under the image threshold with no aggregation
 defect involved.
 
-`mask_hit_rate` therefore describes a single miss; it does not index where the headroom
-is. Evidence: the share of full-shot misses with `mask_hit_rate >= 0.8` was 75.7 % under
-the `max` read-out and 73.2 % after switching to the top-1 % read-out — a change that
-lifted patchcore image AUROC by 5.3 points (15.0 on `grid`). Worse, the two groups are
-not separable by how close they came: misses with `mask_hit_rate >= 0.8` sit at a median
-`score / image_threshold` of 0.830 (IQR 0.782–0.923), misses below it at 0.816 (IQR
-0.761–0.867). Whether a miss is a feature failure or a read-out failure has to be settled
-by intervention — swap the read-out, re-score the same features — not by this field.
+`mask_hit_rate` therefore describes a single miss; it is not an index of where the headroom
+is, and it must be computed from an **uncapped** export. The share of full-shot misses with
+`mask_hit_rate >= 0.8` was 75.7 % under the `max` read-out and 73.2 % after switching to the
+top-1 % read-out — a change that lifted patchcore image AUROC by 5.3 points (15.0 on `grid`),
+so the column does not track whether a fix worked.
+
+It does carry a weak ordering signal, and a capped export destroys it. On the uncapped
+export (`docs/results/analysis/`, `k = all`) misses with `mask_hit_rate >= 0.8` sit at a
+median `score / image_threshold` of 0.880 against 0.818 for the rest (one-sided
+Mann-Whitney p < 1e-4, rank-biserial 0.34). With `--badcase-cap 30` the export keeps the
+highest-scoring misses, which compresses exactly that gap. Rule: read this column only from
+an uncapped file, and only as a soft ordering between individual misses.
+
+`python -m fsad badcase` runs the four declared failure hypotheses (near-miss share,
+`mask_hit` ordering, defect-type concentration, false-positive concentration) and marks the
+ones it cannot test when the input is truncated. The decision rules live in
+`src/fsad/badcase.py` and are echoed into `docs/BADCASE_REPORT.md`.
 
 Paths in the file are relative to `data.root`, so the CSV can be shared without leaking
 an absolute path.

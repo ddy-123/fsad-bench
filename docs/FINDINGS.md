@@ -77,35 +77,46 @@ under `max`, so a few unusual **normal** images lift the threshold; averaging th
 top 11 patches makes the normal tail shorter. padim barely moves because its score
 map is already smooth — which is the expected signature if this explanation is right.
 
-**A diagnostic that had to be demoted — twice.** `badcases.csv` records `mask_hit_rate`:
-the share of the ground-truth mask above the pixel threshold. Misses with a high hit rate
-were read as "aggregation failures — the bank saw it, the score lost it". That reading
-motivated the read-out experiment above, but it does not survive being used as a
+**A diagnostic that has been re-read three times, and the last reading is the useful one.**
+`badcases.csv` records `mask_hit_rate`: the share of the ground-truth mask above the pixel
+threshold. Misses with a high hit rate were first read as "aggregation failures — the bank
+saw it, the score lost it". That reading motivated the read-out experiment above, and the
+read-out change delivered (+5.3 AUROC overall, +15.0 on grid). But it does not work as a
 *progress metric*: the share of misses with `mask_hit_rate ≥ 0.8` at `k = all` was 75.7 %
-under `max` and is **73.2 % under the shipped read-out**, even though AUROC rose 5.3
-points and grid rose 15.
+under `max` and **73.2 % under the shipped read-out**, even though AUROC rose 5.3 points.
 
-Nor do the two groups differ in how close they came:
+That much still stands. What does not stand is the stronger claim I wrote next — that the
+column carries no ordering information at all. It was based on the **capped** export
+(`--badcase-cap 30`), which keeps the highest-scoring misses and therefore compresses
+exactly the difference being measured. On an uncapped export
+(`docs/results/analysis/`, 1728 misses over 45 configurations) the ordering is real:
 
-| misses at `k = all`, patchcore | n | median score / image threshold | IQR |
-|---|---:|---:|---|
-| `mask_hit_rate ≥ 0.8` ("aggregation failure") | 131 | 0.830 | 0.782–0.923 |
-| `mask_hit_rate < 0.8` ("feature failure") | 48 | 0.816 | 0.761–0.867 |
+| misses at `k = all` | method | n (hot) | n (rest) | median score / threshold | effect | verdict |
+|---|---|---:|---:|---:|---:|---|
+| `mask_hit ≥ 0.8` vs rest | patchcore | 257 | 53 | **0.880 vs 0.818** | +0.34 | supported (p < 1e-4) |
+| same | padim | 216 | 68 | 0.901 vs 0.842 | +0.34 | supported |
+| same | meanfeat | 57 | 978 | 0.921 vs 0.953 | −0.24 | rejected |
 
-If the column separated the two failure modes, the high-hit group would sit visibly
-closer to the threshold — the information would be in the map and only lost on the way
-out. It does not sit closer. The reason is arithmetic: the image threshold is the 95th
-percentile of normal *maxima*, the pixel threshold the 95th percentile of normal
-*pixels*, and the former is 1.4–2.9× higher (measured per category/method), so any real
-defect lights up most of its mask without being anomaly-level unusual.
+So: a **weak but real** signal, plus one strong caveat — it is weak enough that the two
+thresholds still live on different scales (image threshold = 95th percentile of normal
+*maxima*, pixel threshold = 95th percentile of normal *pixels*, 1.4–2.9× apart), so any real
+defect lights up much of its mask regardless. Read it as a soft ordering inside one export,
+never as a scoreboard for whether a fix worked, and never from a capped file.
+
+**Misses are not near-misses.** A related idea — that the failures are mostly "just under
+the line" — is rejected: only **38.4 %** of patchcore's misses (119/310, 95 % CI
+33.1–43.9 %) sit within 10 % of the threshold, and the share is nearly the same for padim
+(43.7 %). The pooled figure of 68 % is an artefact of mixing in the floor method, whose
+scores barely vary so every one of its misses looks like a near-miss.
 
 **Where the remaining headroom actually is: the descriptor.** An earlier version of this
 section said it was "aggregation and threshold calibration". The aggregation half was
 right and has been taken (+5.3 points). The calibration half was wrong: relaxing the
-threshold by 5 % (≈ FPR 10 %) recovers only 15.3 % of the high-hit misses and 8.3 % of
-the rest — the residual misses sit a median 17 % below the line, not marginally under it.
-So the misses are not marginal, and the two cheap feature-side levers — more bank, higher
-resolution — are both rejected in the table below.
+threshold by 5 % (≈ FPR 10 %) recovers only 15.3 % of the high-hit misses and 8.3 % of the
+rest. So the misses are not marginal, and the two cheap feature-side levers — more bank,
+higher resolution — are both rejected in the table below. §5 of `docs/BADCASE_REPORT.md`
+now runs these four hypotheses as a script rather than by hand, with the decision rules
+declared in `src/fsad/badcase.py` before the numbers are looked at.
 
 **Explanations tested and rejected** — kept because a rejected hypothesis is a
 result:
