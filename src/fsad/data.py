@@ -44,6 +44,36 @@ SPLITS = ("train", "test", "ground_truth")
 # VisA ships its official 1-class split as a CSV next to the category folders.
 VISA_SPLIT_CSV = Path("split_csv") / "1cls.csv"
 
+# The header of that CSV is `object,split,label,image,mask`. Some third-party
+# conversions rename the first/last columns, so the loader accepts both spellings
+# instead of silently indexing zero rows -- which is exactly what happened the first
+# time this ran against the real archive.
+VISA_FIELD_ALIASES = {
+    "category": ("category", "object"),
+    "split": ("split",),
+    "label": ("label",),
+    "image_path": ("image_path", "image"),
+    "mask_path": ("mask_path", "mask"),
+}
+
+
+def _visa_field_map(fieldnames) -> dict[str, str]:
+    """Map our field names onto the actual CSV header, tolerating a BOM and case."""
+    normalised = {
+        str(name).strip().lstrip("\ufeff").lower(): name for name in (fieldnames or [])
+    }
+    resolved: dict[str, str] = {}
+    for target, aliases in VISA_FIELD_ALIASES.items():
+        for alias in aliases:
+            if alias in normalised:
+                resolved[target] = normalised[alias]
+                break
+        else:
+            raise ValueError(
+                f"VisA split CSV has no column for {target!r}; header is {sorted(normalised)}"
+            )
+    return resolved
+
 # MVTec AD splits its 15 categories into 5 texture and 10 object-part classes.
 # The distinction matters for attribution: texture categories tend to collapse
 # first under a small shot budget, because their "normal" variation is itself
@@ -145,8 +175,10 @@ def visa_categories(root: str | Path) -> list[str]:
     csv_path = Path(root) / VISA_SPLIT_CSV
     seen: dict[str, None] = {}
     with csv_path.open(encoding="utf-8", newline="") as fh:
-        for row in csv.DictReader(fh):
-            seen.setdefault((row.get("category") or "").strip(), None)
+        reader = csv.DictReader(fh)
+        fields = _visa_field_map(reader.fieldnames)
+        for row in reader:
+            seen.setdefault((row.get(fields["category"]) or "").strip(), None)
     return [c for c in seen if c]
 
 
@@ -162,12 +194,14 @@ def _build_visa_index(root: Path, category: str) -> CategoryIndex:
     train_good: list[Sample] = []
     test: list[Sample] = []
     with csv_path.open(encoding="utf-8", newline="") as fh:
-        for row in csv.DictReader(fh):
-            if (row.get("category") or "").strip() != category:
+        reader = csv.DictReader(fh)
+        fields = _visa_field_map(reader.fieldnames)
+        for row in reader:
+            if (row.get(fields["category"]) or "").strip() != category:
                 continue
-            split = (row.get("split") or "").strip().lower()
-            label = (row.get("label") or "").strip().lower()
-            rel_image = (row.get("image_path") or "").strip()
+            split = (row.get(fields["split"]) or "").strip().lower()
+            label = (row.get(fields["label"]) or "").strip().lower()
+            rel_image = (row.get(fields["image_path"]) or "").strip()
             if not rel_image:
                 continue
             image = root / rel_image
@@ -178,7 +212,7 @@ def _build_visa_index(root: Path, category: str) -> CategoryIndex:
             if label == "normal":
                 test.append(Sample(image, 0, "good"))
                 continue
-            rel_mask = (row.get("mask_path") or "").strip()
+            rel_mask = (row.get(fields["mask_path"]) or "").strip()
             mask = root / rel_mask if rel_mask else None
             if mask is not None and not mask.is_file():
                 mask = None

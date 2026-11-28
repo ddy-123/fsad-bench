@@ -119,6 +119,48 @@ def test_a_root_without_the_split_csv_is_not_treated_as_visa(tmp_path):
     assert index.train_good == [] and index.test == []
 
 
+def test_index_accepts_the_shipped_csv_header(tmp_path):
+    """The real archive ships `object,split,label,image,mask`, not `category,image_path`.
+
+    This is a regression test: the first version read the columns by name using
+    anomalib's field names, so the synthetic fixture (which used those names) passed
+    while the real dataset indexed zero rows.
+    """
+    root = tmp_path / "visa"
+    rel_train = f"{CATEGORY}/Data/Images/Normal/t000.JPG"
+    rel_anom = f"{CATEGORY}/Data/Images/Anomaly/a000.JPG"
+    rel_mask = f"{CATEGORY}/Data/Masks/Anomaly/a000.png"
+    _img(root / rel_train, 1)
+    _img(root / rel_anom, 2)
+    _mask(root / rel_mask)
+    split_csv = root / "split_csv" / "1cls.csv"
+    split_csv.parent.mkdir(parents=True, exist_ok=True)
+    split_csv.write_text(
+        "object,split,label,image,mask\n"
+        f"{CATEGORY},train,normal,{rel_train},\n"
+        f"{CATEGORY},test,normal,{rel_train},\n"
+        f"{CATEGORY},test,anomaly,{rel_anom},{rel_mask}\n",
+        encoding="utf-8",
+    )
+
+    assert visa_categories(root) == [CATEGORY]
+    index = build_index(root, CATEGORY)
+    assert len(index.train_good) == 1
+    assert sum(1 for s in index.test if s.label == 1) == 1
+    defective = [s for s in index.test if s.label == 1][0]
+    assert defective.mask is not None and defective.mask.is_file()
+
+
+def test_headered_csv_with_an_unknown_column_is_rejected(tmp_path):
+    root = tmp_path / "visa"
+    split_csv = root / "split_csv" / "1cls.csv"
+    split_csv.parent.mkdir(parents=True, exist_ok=True)
+    split_csv.write_text("thing,split,label,pic,msk\n", encoding="utf-8")
+    (root / CATEGORY).mkdir(parents=True, exist_ok=True)
+    with pytest.raises(ValueError, match="no column for"):
+        build_index(root, CATEGORY)
+
+
 def test_eval_runs_end_to_end_on_the_visa_layout(visa_root, tmp_path):
     cfg = load(
         None,
